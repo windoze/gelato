@@ -1,0 +1,327 @@
+use super::{
+    registry::Registry,
+    spec::{Package, validate_name},
+};
+use anyhow::{Context, Result, bail, ensure};
+use flate2::read::GzDecoder;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    io::{self, ErrorKind, Read},
+    path::{Path, PathBuf},
+};
+
+const STATE: &str = "node_modules/.gelato-state.json";
+const MAX_UNPACKED: u64 = 512 * 1024 * 1024;
+
+pub fn project_lock(project: &Path, cache: &Path) -> Result<File> {
+    let dir = cache.join("locks");
+    fs::create_dir_all(&dir)?;
+    let key = super::hex(&Sha256::digest(project.as_os_str().as_encoded_bytes()));
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(key))?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn unpack(data: &[u8], dest: &Path, pkg: &Package) -> Result<Value> {
+    fs::create_dir_all(dest)?;
+    let decoder = GzDecoder::new(data).take(MAX_UNPACKED + 1);
+    let mut tar = tar::Archive::new(decoder);
+    let mut total = 0_u64;
+    let mut prefix = None;
+    for (i, entry) in tar.entries()?.enumerate() {
+        ensure!(i < 100_000, "Too many files in tarball");
+        let mut entry = entry?;
+        let kind = entry.header().entry_type();
+        ensure!(
+            kind.is_file() || kind.is_dir(),
+            "Unsupported link or special file in tarball"
+        );
+        let bytes = entry.path_bytes();
+        let name = std::str::from_utf8(&bytes)?.trim_end_matches('/');
+        let mut parts = name.split('/');
+        let top = parts.next().context("Missing package prefix")?;
+        ensure!(
+            safe_component(top) && top == prefix.get_or_insert_with(|| top.to_string()),
+            "Invalid tarball prefix"
+        );
+        let mut path = dest.to_owned();
+        for component in parts {
+            ensure!(safe_component(component), "Unsafe tarball path {name:?}");
+            path.push(component);
+        }
+        if kind.is_dir() {
+            fs::create_dir_all(path)?;
+            continue;
+        }
+        ensure!(path != dest, "File outside package directory");
+        total = total.saturating_add(entry.size());
+        ensure!(total <= MAX_UNPACKED, "Unpacked package is too large");
+        fs::create_dir_all(path.parent().unwrap())?;
+        let mut file = File::create_new(&path).with_context(|| format!("Cannot create {name}"))?;
+        ensure!(
+            io::copy(&mut entry, &mut file)? == entry.size(),
+            "Truncated tarball entry"
+        );
+        #[cfg(unix)]
+        if entry.header().mode()? & 0o111 != 0 {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o755))?;
+        }
+    }
+    // 消费压缩流剩余部分，检查 gzip 校验值及实际解压上限。
+    let mut decoder = tar.into_inner();
+    io::copy(&mut decoder, &mut io::sink())?;
+    ensure!(decoder.limit() > 0, "Unpacked archive exceeds size limit");
+    let manifest =
+        super::read(&dest.join("package.json"))?.context("Tarball has no package.json")?;
+    let meta: Value = serde_json::from_str(manifest.trim_start_matches('\u{feff}'))?;
+    ensure!(
+        meta["name"] == pkg.name && meta["version"] == pkg.version,
+        "Tarball package.json does not match {}",
+        pkg.id()
+    );
+    Ok(meta)
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct State {
+    packages: BTreeSet<String>,
+    bins: BTreeSet<String>,
+}
+
+#[cfg(unix)]
+fn link_bins(modules: &Path, target: &str, meta: &Value, state: &mut State) -> Result<()> {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let (parent, alias) = target
+        .rsplit_once("/node_modules/")
+        .map_or((None, target), |(p, a)| (Some(p), a));
+    let folder = parent.map_or_else(
+        || modules.to_path_buf(),
+        |p| modules.join(p).join("node_modules"),
+    );
+    let bin = folder.join(".bin");
+    let mut link = |name: &str, path: &str| -> Result<()> {
+        ensure!(
+            !name.contains('/') && safe_component(name),
+            "Invalid executable name {name:?}"
+        );
+        let path = path.strip_prefix("./").unwrap_or(path);
+        ensure!(
+            path.split('/').all(safe_component),
+            "Unsafe executable path {path:?}"
+        );
+        let source = Path::new(alias).join(path);
+        let file = folder.join(&source);
+        if !file.is_file() {
+            return Ok(());
+        }
+        fs::create_dir_all(&bin)?;
+        let dest = bin.join(name);
+        if fs::symlink_metadata(&dest).is_ok() {
+            return Ok(());
+        }
+        fs::set_permissions(file, fs::Permissions::from_mode(0o755))?;
+        symlink(Path::new("..").join(source), dest)?;
+        if parent.is_none() {
+            state.bins.insert(name.into());
+        }
+        Ok(())
+    };
+    match &meta["bin"] {
+        Value::String(path) => link(alias.rsplit('/').next().unwrap(), path)?,
+        Value::Object(map) => {
+            for (name, path) in map {
+                if let Some(path) = path.as_str() {
+                    link(name, path)?;
+                }
+            }
+        }
+        _ => (),
+    }
+    Ok(())
+}
+
+fn safe_component(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && !name.contains(['\\', ':', '\0'])
+        && (!cfg!(windows) || !name.ends_with([' ', '.']))
+}
+
+fn directory(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(m) => ensure!(
+            m.is_dir(),
+            "Expected a real directory at {}",
+            path.display()
+        ),
+        Err(e) if e.kind() == ErrorKind::NotFound => fs::create_dir(path)?,
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
+// 仅替换 Gelato 管理的顶层包，保留无关的包、作用域内的其他目录及用户文件。
+pub fn apply(
+    project: &Path,
+    layout: &BTreeMap<String, &Package>,
+    registry: &mut Registry,
+    manifest: Option<&str>,
+    lock: Option<&str>,
+) -> Result<()> {
+    let temp = tempfile::Builder::new()
+        .prefix(".gelato-")
+        .tempdir_in(project)?;
+    let next = temp.path().join("next");
+    let backup = temp.path().join("backup");
+    fs::create_dir_all(next.join("node_modules"))?;
+    let mut state = State::default();
+    for (target, pkg) in layout {
+        let data = registry
+            .archive(pkg)
+            .with_context(|| format!("Fetching {}", pkg.id()))?;
+        let _meta = unpack(&data, &next.join("node_modules").join(target), pkg)
+            .with_context(|| format!("Unpacking {}", pkg.id()))?;
+        #[cfg(unix)]
+        link_bins(&next.join("node_modules"), target, &_meta, &mut state)?;
+        if !target.contains("/node_modules/") {
+            state.packages.insert(target.clone());
+        }
+    }
+    let modules = project.join("node_modules");
+    directory(&modules)?;
+    let previous: State = super::read(&project.join(STATE))?
+        .map(|s| serde_json::from_str(&s))
+        .transpose()
+        .context("Invalid node_modules installation state")?
+        .unwrap_or_default();
+    let mut paths = Vec::new();
+    for name in previous.packages.union(&state.packages) {
+        validate_name(name)?;
+        if let Some((scope, _)) = name.split_once('/') {
+            directory(&modules.join(scope))?;
+        }
+        let dest = modules.join(name);
+        if let Ok(meta) = fs::symlink_metadata(&dest) {
+            ensure!(
+                meta.is_dir()
+                    && (previous.packages.contains(name) || dest.join("package.json").is_file()),
+                "Refusing to replace unmanaged path {}",
+                dest.display()
+            );
+        }
+        paths.push(Path::new("node_modules").join(name));
+    }
+    if !state.bins.is_empty() || !previous.bins.is_empty() {
+        let bin = modules.join(".bin");
+        directory(&bin)?;
+        for name in previous.bins.union(&state.bins) {
+            ensure!(
+                !name.contains('/') && safe_component(name),
+                "Invalid bin entry in installation state"
+            );
+            let path = bin.join(name);
+            if let Ok(meta) = fs::symlink_metadata(&path) {
+                ensure!(
+                    meta.is_symlink(),
+                    "Refusing to replace unmanaged file {}",
+                    path.display()
+                );
+            }
+            paths.push(Path::new("node_modules/.bin").join(name));
+        }
+    }
+    fs::write(next.join(STATE), serde_json::to_vec(&state)?)?;
+    paths.push(STATE.into());
+    for (name, text) in [("package.json", manifest), ("gelato.lock", lock)] {
+        if let Some(text) = text {
+            let path = next.join(name);
+            fs::write(&path, text)?;
+            if let Ok(meta) = fs::metadata(project.join(name)) {
+                fs::set_permissions(path, meta.permissions())?;
+            }
+            paths.push(name.into());
+        }
+    }
+
+    let mut swapped = Vec::new();
+    for path in paths {
+        if let Err(e) = replace(project, &next, &backup, &path, &mut swapped) {
+            for item in swapped.into_iter().rev() {
+                if let Err(undo) = item.rollback() {
+                    let retained = temp.keep();
+                    bail!(
+                        "Install failed ({e}), rollback failed ({undo}). Backups at {}",
+                        retained.display()
+                    );
+                }
+            }
+            return Err(e).with_context(|| format!("Replacing {}", path.display()));
+        }
+    }
+    Ok(())
+}
+
+struct Change {
+    dest: PathBuf,
+    saved: Option<PathBuf>,
+    placed: Option<PathBuf>,
+}
+
+// 包目录被移走后 .bin 中的相对链接可能暂时悬空，不能跟随链接判断存在性。
+fn present(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn replace(
+    project: &Path,
+    next: &Path,
+    backup: &Path,
+    path: &Path,
+    changes: &mut Vec<Change>,
+) -> io::Result<()> {
+    let dest = project.join(path);
+    let src = next.join(path);
+    let saved = if present(&dest)? {
+        let saved = backup.join(path);
+        fs::create_dir_all(saved.parent().unwrap())?;
+        fs::rename(&dest, &saved)?;
+        Some(saved)
+    } else {
+        None
+    };
+    changes.push(Change {
+        dest,
+        saved,
+        placed: None,
+    });
+    let change = changes.last_mut().unwrap();
+    if present(&src)? {
+        fs::rename(&src, &change.dest)?;
+        change.placed = Some(src);
+    }
+    Ok(())
+}
+
+impl Change {
+    fn rollback(self) -> io::Result<()> {
+        if let Some(src) = self.placed {
+            fs::rename(&self.dest, src)?;
+        }
+        if let Some(saved) = self.saved {
+            fs::rename(saved, self.dest)?;
+        }
+        Ok(())
+    }
+}

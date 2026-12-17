@@ -1,0 +1,110 @@
+package gelato
+
+import scoop.crypto.PrivateKey
+import scoop.crypto.x509.parseCertificatesPem
+import scoop.platform.fs.*
+import scoop.platform.concurrent.Mutex
+import scoop.platform.io.standardError
+import scoop.platform.io.writeLine
+import scoop.time.Instant
+import scoop.text.startsWith
+import scoop.tls.*
+
+// 证书链的首项为叶证书。上下文由监听线程持有，解析出来的密钥用完即关闭。
+struct FileStamp(val size: Long, val modified: Instant, val changed: Instant)
+
+class ServerTls(private val cert: String, private val key: String, private val watch: Boolean) {
+    private fun stamp(value: String): FileStamp? {
+        if (!watch || value.startsWith("-----BEGIN ")) return None
+        val info = Path.fromString(value).metadata()
+        return Some(FileStamp(info.size, info.modifiedAt, info.changedAt))
+    }
+
+    fun revision(): (FileStamp?, FileStamp?) = (stamp(cert), stamp(key))
+
+    private fun pem(value: String): String = if (value.startsWith("-----BEGIN "))
+        value
+    else
+        Path.fromString(value).readText()
+
+    fun open(http2: Boolean): TlsServerContext {
+        val protocols = if (http2)
+            ["h2".toByteArray(), "http/1.1".toByteArray()]
+        else
+            ["http/1.1".toByteArray()]
+        val chain = parseCertificatesPem(pem(cert))
+        try {
+            return PrivateKey
+                .fromPem(pem(key))
+                .use { identity -> TlsServerContext(chain, identity, TlsOptions(alpn = protocols)) }
+        } finally {
+            for (certificate in chain)
+                certificate.close()
+        }
+    }
+}
+
+// 手动重载来自 JS 线程，自动检测在监听线程接收新连接时进行。
+// 只有整对凭据能够构建上下文时才替换。已交付的上下文由对应的服务器关闭。
+class TlsStore(private var files: ServerTls, private val http2: Boolean) : Closeable {
+    private val lock = Mutex()
+    private var pending: TlsServerContext? = None
+    private var revision: (FileStamp?, FileStamp?)? = None
+    private var failed = false
+    private var closed = false
+
+    private fun stage(next: ServerTls, stamp: (FileStamp?, FileStamp?)) {
+        val ready = next.open(http2)
+        // 文件在读取期间再次被替换时，留到下一次握手重试。
+        try {
+            if (next.revision() != stamp)
+                throw IllegalStateException(Some("TLS files changed while loading"))
+        } catch (error: Throwable) {
+            ready.close()
+            throw error
+        }
+        pending?.close()
+        pending = Some(ready)
+        files = next
+        revision = Some(stamp)
+        failed = false
+    }
+
+    fun reload(config: ServerTls?) {
+        lock
+            .withLock<Unit> {
+                if (closed) throw IllegalStateException(Some("Server closed"))
+                val selected = config ?: files
+                stage(selected, selected.revision())
+            }
+    }
+
+    fun take(): TlsServerContext? = lock
+        .withLock {
+            try {
+                val current = files.revision()
+                if (Some(current) != revision) {
+                    // 同一份损坏的文件只尝试一次。任意文件再次变化时重试。
+                    revision = Some(current)
+                    stage(files, current)
+                }
+            } catch (_: Exception) {
+                if (!failed)
+                    standardError
+                        .writeLine("gelato: TLS reload failed, keeping previous certificate")
+                failed = true
+            }
+            val selected = pending
+            pending = None
+            selected
+        }
+
+    public override fun close() {
+        lock
+            .withLock<Unit> {
+                closed = true
+                pending?.close()
+                pending = None
+            }
+    }
+}

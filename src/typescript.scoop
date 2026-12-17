@@ -1,0 +1,154 @@
+package gelato
+
+import scoop.v8.*
+
+@CLayout
+struct SourcePosition(val line: Int, val column: Int)
+
+@Extern(name = "gelato_oxc_open")
+private fun openCompiler(disabled: Boolean): Ptr<Unit>
+
+@Extern(name = "gelato_oxc_close")
+private fun closeCompiler(engine: Ptr<Unit>): Unit
+
+@Extern(name = "gelato_oxc_configure")
+private fun configureCompiler(engine: Ptr<Unit>, path: BridgeInput): BridgeOutput
+
+@Extern(name = "gelato_oxc_resolve")
+private fun resolveImport(
+    engine: Ptr<Unit>,
+    base: BridgeInput,
+    name: BridgeInput,
+    require: Boolean
+): BridgeOutput
+
+@Extern(name = "gelato_oxc_facade")
+private fun moduleFacade(
+    engine: Ptr<Unit>,
+    path: BridgeInput,
+    source: BridgeInput,
+    require: Boolean
+): BridgeOutput
+
+@Extern(name = "gelato_oxc_builtin")
+private fun readBuiltin(url: BridgeInput): BridgeOutput
+
+@Extern(name = "gelato_oxc_transform")
+private fun transformModule(
+    engine: Ptr<Unit>,
+    path: BridgeInput,
+    url: BridgeInput,
+    source: BridgeInput
+): BridgeOutput
+
+@Extern(name = "gelato_oxc_helper")
+private fun runtimeHelper(url: BridgeInput): BridgeOutput
+
+@Extern(name = "gelato_oxc_map")
+private fun getMap(engine: Ptr<Unit>, url: BridgeInput): BridgeOutput
+
+@Extern(name = "gelato_oxc_position")
+private fun mapPosition(engine: Ptr<Unit>, url: BridgeInput, line: Int, column: Int): SourcePosition
+
+private fun output(result: BridgeOutput): String {
+    val value = takeBridgeText(result)
+    if (result.failed != 0) throw IllegalArgumentException(Some(value))
+    return value
+}
+
+private fun createEngine(disabled: Boolean): Ptr<Unit> {
+    @Unsafe {
+        return openCompiler(disabled)
+    }
+}
+
+// 与 JsRuntime 一一对应。每个模块 URL 的映射一直保留到所有异步任务结束。
+class Transpiler(disableCache: Boolean) : Closeable {
+    private val engine = createEngine(disableCache)
+
+    fun configure(path: String) {
+        borrowInput<String>(path) { value ->
+            @Unsafe {
+                return@borrowInput output(configureCompiler(engine, value))
+            }
+        }
+    }
+
+    fun resolve(base: String, name: String, require: Boolean): String = borrowInput<String>(base) {
+        file
+        ->
+        borrowInput<String>(name) { spec ->
+            @Unsafe {
+                return@borrowInput output(resolveImport(engine, file, spec, require))
+            }
+        }
+    }
+
+    fun facade(path: String, source: String, require: Boolean): String = borrowInput<String>(path) {
+        file
+        ->
+        borrowInput<String>(source) { code ->
+            @Unsafe {
+                return@borrowInput output(moduleFacade(engine, file, code, require))
+            }
+        }
+    }
+
+    fun builtin(url: String): String = borrowInput<String>(url) { key ->
+        @Unsafe {
+            return@borrowInput output(readBuiltin(key))
+        }
+    }
+
+    fun transform(path: String, url: String, source: String): String = borrowInput<String>(path) {
+        file
+        ->
+        borrowInput<String>(url) { key ->
+            borrowInput<String>(source) { code ->
+                @Unsafe {
+                    return@borrowInput output(transformModule(engine, file, key, code))
+                }
+            }
+        }
+    }
+
+    fun helper(url: String): String = borrowInput<String>(url) { key ->
+        @Unsafe {
+            return@borrowInput output(runtimeHelper(key))
+        }
+    }
+
+    fun position(url: String, line: Int, column: Int): SourcePosition = borrowInput<SourcePosition>(
+        url
+    ) { key ->
+        @Unsafe {
+            return@borrowInput mapPosition(engine, key, line, column)
+        }
+    }
+
+    private fun sourceMap(url: String): String = borrowInput<String>(url) { key ->
+        @Unsafe {
+            return@borrowInput output(getMap(engine, key))
+        }
+    }
+
+    fun install(js: JsRuntime) {
+        val compiler = this
+        installModules(js, compiler)
+        js
+            .registerFunction("__gelatoPosition") { args ->
+                val pos = compiler.position(args[0].asString(), args[1].asInt(), args[2].asInt())
+                JsValue.Text(f"${pos.line}:${pos.column}")
+            }
+        js
+            .registerFunction("__gelatoSourceMap") { args ->
+                JsValue.Text(compiler.sourceMap(args[0].asString()))
+            }
+    }
+
+    public override fun close() {
+        @Unsafe {
+            closeCompiler(engine)
+        }
+    }
+}

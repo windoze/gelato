@@ -1,0 +1,67 @@
+schema = 1
+
+[cone]
+group = "gelato"
+name = "gelato"
+version = "0.1.0"
+kind = "executable"
+description = "使用 Scoop 和 V8 运行 JavaScript、TypeScript 和 JSX 模块和 HTTP 服务"
+supported-targets = [
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc-ucrt",
+]
+
+[dependencies]
+"scoop:scoop.core" = "0.1.0"
+"scoop:scoop.std" = "0.1.1"
+"scoop:scoop.platform" = "0.1.2"
+"scoop:scoop.asyncio" = "0.1.3"
+"scoop:scoop.v8" = { path = "../scoop-v8" }
+"scoop:scoop.url" = "0.1.2"
+"scoop:scoop.concurrent" = "0.1.3"
+"scoop:scoop.http" = "0.1.2"
+"scoop:scoop.http.client" = "0.1.2"
+"scoop:scoop.http.server" = "0.1.2"
+"scoop:scoop.crypto" = "0.1.2"
+"scoop:scoop.http.asyncio" = "0.1.2"
+"scoop:scoop.tls" = "0.1.2"
+
+[test-dependencies]
+"scoop:scoop.test" = "0.1.0"
+
+[[native.libraries]]
+name = "gelato_oxc"
+kind = "static"
+[native.libraries.files]
+aarch64-apple-darwin = "native/aarch64-apple-darwin/libgelato_oxc.a"
+x86_64-unknown-linux-gnu = "native/x86_64-unknown-linux-gnu/libgelato_oxc.a"
+x86_64-pc-windows-msvc-ucrt = "native/x86_64-pc-windows-msvc-ucrt/gelato_oxc.lib"
+
+[[native.libraries]]
+name = "iconv"
+when = { os = "darwin" }
+
+[[native.libraries]]
+name = "dl"
+when = { os = "linux" }
+
+[[native.libraries]]
+name = "pthread"
+when = { os = "linux" }
+
+[[native.libraries]]
+name = "bcrypt"
+when = { os = "windows" }
+
+[[native.libraries]]
+name = "userenv"
+when = { os = "windows" }
+
+[[native.libraries]]
+name = "ntdll"
+when = { os = "windows" }
+
+[[native.libraries]]
+name = "ws2_32"
+when = { os = "windows" }

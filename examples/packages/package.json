@@ -1,0 +1,9 @@
+{
+  "name": "gelato-npm-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "is-odd": "^3.0.1"
+  }
+}

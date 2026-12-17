@@ -1,0 +1,155 @@
+package gelato
+
+import scoop.asyncio.*
+import scoop.collections.HashMap
+import scoop.concurrent.Channel
+import scoop.http.server.HttpServer
+import scoop.platform.memory.NativeByteBuffer
+import scoop.platform.net.SocketAddress
+import scoop.time.Duration
+import scoop.tls.TlsServerContext
+
+// Scoop 的 HttpServer 绑定一个固定的 TLS 上下文。不同证书共用同一 TCP 监听端口，
+// 换证只切换新连接的去向。旧连接最后一次关闭时才回收其服务器和 TLS 上下文。
+private class Connection(
+    private val stream: AsyncTcpStream,
+    private val owner: TlsListener
+) : AsyncTcpStream {
+    private var closed = false
+    public override val localAddress: SocketAddress get() = stream.localAddress
+    public override val peerAddress: SocketAddress get() = stream.peerAddress
+    public override suspend fun readInto(buffer: NativeByteBuffer, count: Long): Long = stream
+        .readInto(buffer, count)
+    public override suspend fun writeFrom(buffer: NativeByteBuffer, count: Long): Long = stream
+        .writeFrom(buffer, count)
+    public override suspend fun flush() {
+        stream.flush()
+    }
+    public override suspend fun shutdownOutput() {
+        stream.shutdownOutput()
+    }
+    public override suspend fun close() {
+        if (closed) return
+        closed = true
+        try {
+            stream.close()
+        } finally {
+            owner.releaseConnection()
+        }
+    }
+}
+
+private class TlsListener(public override val localAddress: SocketAddress) : AsyncTcpListener {
+    private val incoming = Channel<AsyncTcpStream>(0L)
+    private val stop = Channel<Boolean>(1L)
+    private var accepting = true
+    private var connections = 0
+
+    suspend fun submit(stream: AsyncTcpStream) {
+        connections += 1
+        val connection = Connection(stream, this)
+        try {
+            incoming.send(connection)
+        } catch (error: Throwable) {
+            connection.close()
+            throw error
+        }
+    }
+
+    fun releaseConnection() {
+        connections -= 1
+        if (!accepting && connections == 0) shutdown(false)
+    }
+
+    fun retire() {
+        accepting = false
+        if (connections == 0) shutdown(false)
+    }
+
+    fun shutdown(force: Boolean) {
+        stop.trySend(force)
+    }
+
+    suspend fun serve(server: HttpServer) {
+        if (stop.receive()) server.close() else server.shutdownGracefully(Duration.seconds(3L))
+    }
+
+    public override suspend fun accept(): AsyncTcpStream = incoming.receive()
+    public override suspend fun close() {
+        incoming.close()
+    }
+}
+
+class TlsPort(
+    private val listener: Listener,
+    private val tcp: AsyncTcpListener,
+    private val store: TlsStore,
+    private val scope: CoroutineScope
+) {
+    private val running = HashMap<Int, TlsListener>()
+    private var next = 0
+
+    private suspend fun start(context: TlsServerContext): TlsListener {
+        val gate = TlsListener(tcp.localAddress)
+        val routes = listener.routes()
+        val server = try {
+            routes.open(gate, scope, Some(context))
+        } catch (error: Throwable) {
+            context.close()
+            throw error
+        }
+        next += 1
+        val id = next
+        running.put(id, gate)
+        val active = running
+        scope
+            .launch {
+                try {
+                    gate.serve(server)
+                } finally {
+                    active.remove(id)
+                    routes.close()
+                    context.close()
+                }
+            }
+        return gate
+    }
+
+    private suspend fun accept(initial: TlsListener) {
+        var current = initial
+        while (true) {
+            val socket = tcp.accept()
+            try {
+                when (store.take()) {
+                    case Some(val replacement) -> {
+                        val nextGate = start(replacement)
+                        current.retire()
+                        current = nextGate
+                    }
+
+                    case None -> {}
+                }
+                current.submit(socket)
+            } catch (error: Throwable) {
+                socket.close()
+                throw error
+            }
+        }
+    }
+
+    suspend fun run(stop: Channel<Boolean>) {
+        val initial = start(store.take()!!)
+        listener.announce(tcp.localAddress.port)
+        val port = this
+        val accepting = scope.launch { port.accept(initial) }
+        try {
+            val force = stop.receive()
+            accepting.cancel()
+            accepting.join()
+            for (gate in running.values)
+                gate.shutdown(force)
+        } finally {
+            accepting.cancel()
+        }
+    }
+}

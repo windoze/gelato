@@ -1,0 +1,58 @@
+package gelato
+
+import scoop.platform.fs.*
+import scoop.test.*
+import scoop.text.*
+import scoop.v8.JsException
+
+@Test
+private class RuntimeTests {
+    @Test
+    fun importsAndFileUrls() {
+        val dir = createTempDirectory(prefix = "gelato-")
+        try {
+            val root = dir.resolve(Path.fromString("入口 100%.js"))
+            val child = dir.resolve(Path.fromString("数学 模块.mjs"))
+            root
+                .writeText(
+                    """
+                import { add, url } from "./数学%20模块.mjs"
+                const again = await import("./数学 模块.mjs")
+                if (add(20, 22) !== 42 || again.add !== add) throw Error("module identity")
+                if (!url.startsWith("file:///") || !url.includes("%20")) throw Error(url)
+                if ((await import(url)).add !== add) throw Error("URL identity")
+                if (Gelato.args.join(",") !== "a b,42") throw Error("argv")
+            """
+                )
+            child.writeText("export function add(a,b){return a+b} export const url=import.meta.url")
+            runFile(root.decodeUtf8(), ["a b", "42"])
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun timersAndMicrotasks() {
+        val dir = createTempDirectory(prefix = "gelato-")
+        try {
+            val root = dir.resolve(Path.fromString("main.js"))
+            root
+                .writeText(
+                    """
+                const events = []
+                const bad = setTimeout(() => { throw Error("cancelled") }, 0)
+                clearTimeout(bad)
+                Promise.resolve().then(() => events.push(1))
+                queueMicrotask(() => events.push(2))
+                const value = await new Promise(resolve => setTimeout(resolve, 1, 42))
+                if (value !== 42 || events.join() !== "1,2") throw Error("wrong order")
+                setTimeout(() => { throw Error("timer after entry") }, 0)
+            """
+                )
+            val failure = assertFailsWith<JsException> { runFile(root.decodeUtf8(), []) }
+            assertTrue(failure.stack.contains("timer after entry"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+}

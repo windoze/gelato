@@ -1,0 +1,149 @@
+package gelato
+
+import scoop.compiler.includeStr
+import scoop.platform.env.environmentVariable
+import scoop.v8.*
+import scoop.platform.fs.*
+import scoop.platform.system.OperatingSystem
+import scoop.platform.system.operatingSystem
+import scoop.text.*
+import scoop.url.PercentEncoding
+
+// Keep native paths at the filesystem boundary and use file URLs throughout V8.
+private fun fileUrl(path: Path): String {
+    var name = path.decodeUtf8()
+    if (operatingSystem == OperatingSystem.Windows) {
+        name = name.removePrefix("\\\\?\\").replace("\\", "/")
+        if (name.startsWith("UNC/"))
+            name = "//" + name.removePrefix("UNC/")
+        else if (!name.startsWith("/")) name = "/" + name
+    }
+    val encoded = PercentEncoding.encode(name).replace("%2F", "/").replace("%3A", ":")
+    return "file://" + encoded
+}
+
+private fun filePath(url: String): Path {
+    if (!url.startsWith("file:///"))
+        throw IllegalArgumentException(Some(f"Expected a local file URL, got '${url}'"))
+    var path = PercentEncoding.decodeUtf8(url.removePrefix("file://"))
+    if (operatingSystem == OperatingSystem.Windows && !path.startsWith("//"))
+        path = path.removePrefix("/")
+    return Path.fromString(path)
+}
+
+// 只在文件系统边界解码路径。入口参数可以包含字面上的百分号。
+fun resolveModule(
+    compiler: Transpiler,
+    name: String,
+    referrer: String?,
+    require: Boolean = false
+): String {
+    try {
+        if (name == "gelato:require" && !require) {
+            val owner = referrer ?: ""
+            if (owner.startsWith("file://")) return "gelato:require:" + owner
+        }
+        val base = when (referrer) {
+            case Some(val url) -> if (url.startsWith("file://")) filePath(url).decodeUtf8() else url
+            case None -> ""
+        }
+        val spec = if (name.startsWith("file://"))
+            filePath(name).decodeUtf8()
+        else if (base == "" || require) name else PercentEncoding.decodeUtf8(name)
+        val path = compiler.resolve(base, spec, require)
+        if (path.startsWith("gelato:")) return path
+        return fileUrl(Path.fromString(path).canonicalize())
+    } catch (error: Exception) {
+        val from = when (referrer) {
+            case Some(val url) -> " imported from " + url
+            case None -> ""
+        }
+        val reason = error.message ?: "invalid module path"
+        throw IllegalArgumentException(Some(f"Cannot resolve '${name}'${from}: ${reason}"))
+    }
+}
+
+private fun filename(url: String): String = if (url.startsWith("file://"))
+    filePath(url).decodeUtf8()
+else
+    url
+
+private fun readModule(compiler: Transpiler, url: String): String {
+    if (url.startsWith("gelato:vendor/")) return compiler.builtin(url)
+    val path = filePath(url)
+    if (path.metadata().kind != FileKind.Regular)
+        throw IllegalArgumentException(Some(f"Not a regular file: ${url}"))
+    return path.readText()
+}
+
+private fun loadModule(compiler: Transpiler, url: String): String {
+    if (url.startsWith("gelato:require:"))
+        return "import { createRequire } from 'node:module'; export default createRequire(import.meta.url.slice('gelato:require:'.length))"
+    if (url == "gelato:jsx") return includeStr("../js/jsx.js")
+    if (url == "gelato:commonjs") return includeStr("../js/commonjs.js")
+    if (url == "gelato:url") return includeStr("../js/url.js")
+    if (url == "gelato:path") return includeStr("../js/path.js")
+    if (url == "gelato:process")
+        return "export default process; export const {env,argv,cwd,nextTick,platform}=process"
+    if (url.startsWith("gelato:oxc/")) return compiler.helper(url)
+    val source = readModule(compiler, url)
+    if (url.endsWith(".ts") || url.endsWith(".mts") || url.endsWith(".tsx") || url.endsWith(".jsx"))
+        return compiler.transform(filename(url), url, source)
+    val facade = compiler.facade(filename(url), source, false)
+    return if (facade == "") source else facade
+}
+
+// 用带资源名的脚本编译 CommonJS 函数。执行和缓存交给 JS，以便循环依赖可以看见部分导出。
+private fun factory(js: JsRuntime, compiler: Transpiler, url: String): JsValue {
+    if (url.startsWith("gelato:") && !url.startsWith("gelato:vendor/")) return JsValue.Null
+    val text = readModule(compiler, url)
+    if (url.endsWith(".json")) return JsValue.Text(text)
+    if (compiler.facade(filename(url), text, true) == "") return JsValue.Null
+    val code = if (text.startsWith("#!")) "//" + text.removePrefix("#!") else text
+    return js.eval("(function(exports,require,module,__filename,__dirname){" + code + "\n})", url)
+}
+
+fun installModules(js: JsRuntime, compiler: Transpiler) {
+    js
+        .setModuleLoaderWithAttributes(
+            { name, base -> resolveModule(compiler, name, base) },
+            { url -> loadModule(compiler, url) }
+        ) { url, key, value ->
+            if (key != "type" || value != "json" || !url.endsWith(".json"))
+                throw IllegalArgumentException(
+                    Some(f"Unsupported import attribute ${key}=${value} for ${url}")
+                )
+        }
+    js
+        .registerBinaryFunction("__gelatoResolveRequire") { base, name ->
+            JsValue.Text(resolveModule(compiler, name.asString(), Some(base.asString()), true))
+        }
+    js
+        .registerFunction("__gelatoFileUrl") { args ->
+            JsValue.Text(fileUrl(Path.fromString(args[0].asString())))
+        }
+    js.registerFunction("__gelatoFilename") { args -> JsValue.Text(filename(args[0].asString())) }
+    js.registerFunction("__gelatoFactory") { args -> factory(js, compiler, args[0].asString()) }
+    js
+        .registerFunction("__gelatoImportSync") { args ->
+            js.importModuleSync(args[0].asString()).value
+        }
+    js.set("__gelatoCwd", JsValue.Text(Path.fromString(".").canonicalize().decodeUtf8()))
+    js
+        .set(
+            "__gelatoNodeEnv",
+            JsValue.Text(environmentVariable("NODE_ENV")?.decodeUtf8Lossy() ?: "production")
+        )
+    js
+        .set(
+            "__gelatoPlatform",
+            JsValue
+                .Text(
+                    when (operatingSystem) {
+                        case Windows -> "win32"
+                        case Linux -> "linux"
+                        else -> "darwin"
+                    }
+                )
+        )
+}

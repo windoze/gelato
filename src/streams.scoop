@@ -1,0 +1,150 @@
+package gelato
+
+import scoop.asyncio.*
+import scoop.collections.HashMap
+import scoop.platform.memory.NativeByteBuffer
+import scoop.v8.*
+
+private const val CHUNK_SIZE = 32768L
+
+suspend fun readChunk(source: AsyncByteSource): Array<Byte>? {
+    val buffer = NativeByteBuffer.allocate(CHUNK_SIZE)
+    try {
+        val n = source.readInto(buffer, CHUNK_SIZE)
+        return if (n == 0L) None else Some(buffer.readBytes(n))
+    } finally {
+        buffer.close()
+    }
+}
+
+private class BodyInput(val read: suspend () -> Array<Byte>?, val dispose: suspend () -> Unit) {
+    var pending: Job? = None
+}
+
+// 只在 V8 主循环上管理输入。每次 JS 的 read 只对应一次 I/O。
+class BodyInputs(
+    private val scope: CoroutineScope,
+    private val js: JsRuntime,
+    private val driver: EventDriver
+) {
+    private val inputs = HashMap<Int, BodyInput>()
+    private var nextId = 0
+
+    init {
+        js
+            .registerBinaryFunction("__gelatoRead") { id, cancel ->
+                start(id.asInt(), cancel.asBoolean())
+            }
+    }
+
+    fun add(read: suspend () -> Array<Byte>?, dispose: suspend () -> Unit): Int {
+        nextId += 1
+        inputs.put(nextId, BodyInput(read, dispose))
+        return nextId
+    }
+
+    fun forget(id: Int) {
+        inputs.remove(id)
+    }
+
+    private fun start(id: Int, cancel: Boolean): JsValue {
+        val source = inputs[id] ?: return JsValue.Null
+        val result = js.deferred()
+        driver.retain()
+        val owner = this
+        if (cancel) {
+            forget(id)
+            source.pending?.cancel()
+        }
+        val task = scope.launch { owner.consume(id, source, result, cancel) }
+        if (!cancel) source.pending = Some(task)
+        return result.promise.value
+    }
+
+    private suspend fun consume(id: Int, input: BodyInput, result: JsDeferred, cancel: Boolean) {
+        try {
+            val data = if (cancel) None else input.read()
+            input.pending = None
+            when (data) {
+                case None -> {
+                    forget(id)
+                    input.dispose()
+                    result.resolve(JsValue.Null)
+                }
+
+                case Some(val chunk) -> js.bytes(chunk).use { bytes -> result.resolve(bytes.value) }
+            }
+        } catch (error: Exception) {
+            if (error is CancellationException && (cancel || !inputs.containsKey(id))) {
+                result.resolve(JsValue.Null)
+                return
+            }
+            ensureActive()
+            when (inputs.remove(id)) {
+                case Some(_) ->
+                    try {
+                        input.dispose()
+                    } catch (_: Exception) {}
+                case None -> {}
+            }
+            result.reject(JsValue.Text(error.message ?: "Body read failed"))
+        } finally {
+            result.close()
+            driver.releaseWork()
+        }
+    }
+}
+
+// JS 生产者只在写入端准备好时运行。EOF 用 null 表示，空数组仍是合法数据。
+class Producer(private val next: JsFunction, private val driver: EventDriver) : Closeable {
+    private var ended = false
+    val complete: Boolean get() = ended
+
+    suspend fun pull(): Array<Byte>? {
+        val result = next.call(JsValue.Bool(false)).asPromise()
+        try {
+            driver.wake()
+            result.waitForSettlement()
+            return when (val chunk = result.result()) {
+                case JsValue.Null -> {
+                    ended = true
+                    None
+                }
+
+                else -> Some(chunk.asObject().use { value -> value.copyBytes() })
+            }
+        } finally {
+            result.close()
+        }
+    }
+
+    suspend fun upload(sink: AsyncByteSink) {
+        val buffer = NativeByteBuffer.allocate()
+        try {
+            while (true) {
+                val chunk = pull() ?: break
+                buffer.clear()
+                buffer.ensureWritable(chunk.size)
+                buffer.writeBytes(chunk)
+                sink.writeFully(buffer)
+                sink.flush()
+            }
+        } finally {
+            buffer.close()
+        }
+    }
+
+    public override fun close() {
+        try {
+            if (!ended) next.call(JsValue.Bool(true)).close()
+        } finally {
+            next.close()
+        }
+    }
+}
+
+fun producer(message: JsObject, driver: EventDriver): Producer? = when (val pull = message["pull"]
+) {
+    case JsValue.Null -> None
+    else -> Some(Producer(pull.asFunction(), driver))
+}

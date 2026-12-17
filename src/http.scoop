@@ -1,0 +1,282 @@
+package gelato
+
+import scoop.text.startsWith
+import scoop.collections.HashMap
+import scoop.compiler.includeStr
+import scoop.http.HttpField
+import scoop.http.HttpVersion
+import scoop.http.server.*
+import scoop.platform.io.standardError
+import scoop.platform.io.writeLine
+import scoop.url.Url
+import scoop.v8.*
+
+fun versionString(version: HttpVersion): String = when (version) {
+    case Http10 -> "1.0"
+    case Http11 -> "1.1"
+    case Http2 -> "2.0"
+}
+
+// 在 JS 与 Scoop 间使用交替的名字和值，保留重复字段及其顺序。
+fun JsRuntime.putFields(message: JsObject, fields: Array<HttpField>) {
+    newArray()
+        .use { values ->
+            var i = 0
+            for (field in fields) {
+                values[i] = JsValue.Text(String.fromUtf8(field.name))
+                values[i + 1] = JsValue.Text(String.fromUtf8Lossy(field.value))
+                i += 2
+            }
+            message["fields"] = values.value
+        }
+}
+
+fun readFields(message: JsObject): Array<HttpField> = message["fields"]
+    .asArray()
+    .use { values ->
+        Array<HttpField>(values.size.toLong() / 2L) { n ->
+            val i = n.toInt() * 2
+            HttpField(values[i].asString().toByteArray(), values[i + 1].asString().toByteArray())
+        }
+    }
+
+fun readBody(message: JsObject): Array<Byte>? = when (val body = message["body"]) {
+    case JsValue.Null -> None
+    else -> Some(body.asObject().use { data -> data.copyBytes() })
+}
+
+private fun parseUrl(input: String, base: String): String {
+    val url = if (base == "") Url.parse(input) else Url.parse(base).resolve(input)
+    if (url.scheme == Some("file") && url.toString().startsWith("file:///")) return url.toString()
+    if (url.scheme !=
+        Some("http") &&
+        url.scheme !=
+        Some("https") &&
+        url.scheme !=
+        Some("ws") &&
+        url.scheme !=
+        Some("wss")
+    )
+        throw IllegalArgumentException(Some("Expected a local file, HTTP or WebSocket URL"))
+    val target = url.httpAbsoluteTarget()
+    if (url.authority!!.encodedUserInfo != None)
+        throw IllegalArgumentException(Some("URL credentials are not supported"))
+    return when (url.encodedFragment) {
+        case Some(val fragment) -> target + "#" + fragment
+        case None -> target
+    }
+}
+
+fun installHttp(js: JsRuntime, client: FetchClient) {
+    js
+        .registerFunction("__gelatoEncode") { args ->
+            js.bytes(args[0].asString().toByteArray()).value
+        }
+    js
+        .registerFunction("__gelatoDecode") { args ->
+            JsValue
+                .Text(args[0].asObject().use { data -> String.fromUtf8Lossy(data.copyBytes()) })
+        }
+    js
+        .registerBinaryFunction("__gelatoURL") { input, base ->
+            JsValue.Text(parseUrl(input.asString(), base.asString()))
+        }
+    js
+        .registerFunction("__gelatoFetch") { args ->
+            args[0].asObject().use { request -> client.fetch(request) }
+        }
+    js.eval(includeStr("../js/abort.js"), "gelato:abort").close()
+    js
+        .eval(includeStr("../js/vendor/web-streams-polyfill/polyfill.js"), "gelato:web-streams")
+        .close()
+    val streams = js.eval(includeStr("../js/streams.js"), "gelato:streams")
+    js.set("__gelatoStreams", streams)
+    streams.close()
+    val upgrade = js.eval(includeStr("../js/websocket.js"), "gelato:websocket")
+    js.set("__gelatoUpgrade", upgrade)
+    upgrade.close()
+    val serve = js.eval(includeStr("../js/http.js"), "gelato:http")
+    js.set("__gelatoServe", serve)
+    serve.close()
+}
+
+// Scoop 原生回调会捕获注册时的任务上下文。在主循环启动前注册监听回调，
+// 让新线程在独立的根上下文中启动 I/O，JS 处理任务仍显式派发到主循环。
+class HttpServers(private val js: JsRuntime, private val driver: EventDriver) : Closeable {
+    val sockets = WebSockets(js, driver)
+    private val listeners = HashMap<Int, Listener>()
+    private var nextId = 0
+    private var owner: CoroutineScope? = None
+    private var sources: BodyInputs? = None
+
+    init {
+        js
+            .registerFunction("__gelatoListen") { args ->
+                args[0].asObject().use { options -> listen(options, args[1].asFunction()) }
+            }
+        js
+            .registerBinaryFunction("__gelatoReloadTLS") { id, config ->
+                val listener = listeners[id.asInt()] ?:
+                    throw IllegalStateException(Some("Server closed"))
+                listener.reload(tlsConfig(config))
+                JsValue.Undefined
+            }
+        js
+            .registerBinaryFunction("__gelatoStop") { id, force ->
+                listeners[id.asInt()]?.shutdown(force.asBoolean())
+                JsValue.Undefined
+            }
+    }
+
+    fun attach(scope: CoroutineScope, inputs: BodyInputs) {
+        sources = Some(inputs)
+        owner = Some(scope)
+    }
+
+    private fun tlsConfig(value: JsValue): ServerTls? = when (value) {
+        case JsValue.Null -> None
+        else ->
+            Some(
+                value
+                    .asObject()
+                    .use { config ->
+                        ServerTls(
+                            config["cert"].asString(),
+                            config["key"].asString(),
+                            config["watch"].asBoolean()
+                        )
+                    }
+            )
+    }
+
+    private fun listen(options: JsObject, handler: JsFunction): JsValue {
+        val host = options["hostname"].asString()
+        val port = options["port"].asInt()
+        val credentials = tlsConfig(options["tls"])
+        val listener = Listener(
+            credentials,
+            options["limit"].asInt().toLong(),
+            options["http2"].asBoolean()
+        )
+        val actual = listener.bind(host, port)
+        nextId += 1
+        val id = nextId
+        listeners.put(id, listener)
+        val closed = js.deferred()
+        val info = js.newObject()
+        info["id"] = JsValue.number(id)
+        info["port"] = JsValue.number(actual)
+        info["closed"] = closed.promise.value
+        driver.retain()
+        val bridge = this
+        owner!!.launch { bridge.serve(id, listener, handler, closed) }
+        return info.value
+    }
+
+    private suspend fun serve(
+        id: Int,
+        listener: Listener,
+        handler: JsFunction,
+        closed: JsDeferred
+    ) {
+        val bridge = this
+        try {
+            coroutineScope<Unit> {
+                while (true) {
+                    val request = listener.requests.receiveOrNone() ?: break
+                    launch { bridge.respond(request, handler, job) }
+                }
+            }
+            listener.join()
+            closed.resolve(JsValue.Undefined)
+        } finally {
+            listeners.remove(id)
+            listener.shutdown(true)
+            handler.close()
+            closed.close()
+            driver.releaseWork()
+        }
+    }
+
+    private suspend fun respond(exchange: Exchange, handler: JsFunction, task: Job) {
+        val bodies = sources!!
+        val id = if (exchange.hasBody) bodies.add(suspend { exchange.read() }, suspend {}) else 0
+        val registration = exchange.job.invokeOnCancellation { _ -> task.cancel() }
+        try {
+            ensureActive()
+            val promise = js
+                .newObject()
+                .use { input ->
+                    input["method"] = JsValue.Text(exchange.method)
+                    input["httpVersion"] = JsValue.Text(exchange.version)
+                    input["url"] = JsValue.Text(exchange.url)
+                    js.putFields(input, exchange.fields)
+                    input["source"] = JsValue.number(id)
+                    handler.call(input.value).asPromise()
+                }
+            try {
+                driver.wake()
+                promise.waitForSettlement()
+                val output = promise.result().asObject()
+                try {
+                    sendResponse(exchange, output)
+                } finally {
+                    output.close()
+                }
+            } finally {
+                promise.close()
+            }
+        } catch (error: Exception) {
+            ensureActive()
+            standardError.writeLine("gelato: " + (error.message ?: "HTTP handler failed"))
+            exchange.reply(text("Internal Server Error", status = 500U))
+        } finally {
+            bodies.forget(id)
+            registration.dispose()
+        }
+    }
+
+    private suspend fun sendResponse(exchange: Exchange, output: JsObject) {
+        val code = output["status"].asInt().toUInt()
+        if (code == 101U) {
+            sockets.upgrade(exchange, output)
+            return
+        }
+        val headers = readFields(output)
+        val content = readBody(output)
+        val stream = producer(output, driver)
+        try {
+            val result = httpResult {
+                status = code
+                fields = headers
+                body = when (stream) {
+                    case Some(_) ->
+                        HttpBody
+                            .Stream(HttpStreamBody(suspend { writer -> exchange.write(writer) }))
+                    case None ->
+                        when (content) {
+                            case Some(val data) -> HttpBody.Bytes(data)
+                            case None -> HttpBody.Empty
+                        }
+                }
+            }
+            exchange.reply(result)
+            when (stream) {
+                case Some(val source) -> if (exchange.method != "HEAD") exchange.produce(source)
+                case None -> {}
+            }
+        } finally {
+            stream?.close()
+        }
+    }
+
+    public override fun close() {
+        for (listener in listeners.values)
+            listener.shutdown(true)
+        // 入口异常时，派发请求的协程可能尚未启动。先等所有监听线程结束，
+        // 再让主循环回收剩余的 JS 任务和句柄。
+        for (listener in listeners.values)
+            listener.join()
+        owner = None
+    }
+}

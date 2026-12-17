@@ -1,0 +1,157 @@
+package gelato
+
+import scoop.concurrent.AsyncMutex
+import scoop.collections.HashMap
+import scoop.http.client.*
+import scoop.url.Url
+import scoop.v8.*
+
+class FetchClient(
+    private val scope: CoroutineScope,
+    private val js: JsRuntime,
+    private val driver: EventDriver,
+    private val inputs: BodyInputs
+) {
+    private val lock = AsyncMutex()
+    private val clients = HashMap<Int, HttpClient>()
+
+    // 首次 fetch 才加载 TLS 信任库，同一运行时内复用连接池。
+    suspend fun acquire(policy: HttpVersionPolicy = HttpVersionPolicy.Auto): HttpClient {
+        // 协商策略不同的调用不能共用已建立的连接。
+        val slot = when (policy) {
+            case Auto -> 0
+            case Http1Only -> 1
+            case Http2Only -> 2
+        }
+        val guard = lock.lock()
+        try {
+            when (clients[slot]) {
+                case Some(val existing) -> return existing
+                case None -> {}
+            }
+            val config = httpClientConfig {
+                versionPolicy = policy
+                if (policy == HttpVersionPolicy.Http2Only)
+                    cleartext = HttpCleartextProtocol.Http2PriorKnowledge
+            }
+            val opened = HttpClient.open(scope, config)
+            clients.put(slot, opened)
+            return opened
+        } finally {
+            guard.dispose()
+        }
+    }
+
+    fun fetch(input: JsObject): JsValue {
+        val url = Url.parse(input["url"].asString())
+        val verb = input["method"].asString()
+        val headers = readFields(input)
+        val content = readBody(input)
+        val stream = producer(input, driver)
+        val follow = input["follow"].asBoolean()
+        val policy = when (val value = input["http2"]) {
+            case JsValue.Null -> HttpVersionPolicy.Auto
+            else ->
+                if (value.asBoolean()) HttpVersionPolicy.Http2Only else HttpVersionPolicy.Http1Only
+        }
+        val request = httpRequest(url) {
+            method = verb
+            fields = headers
+            when (content) {
+                case Some(val data) -> body = RequestBody.fromByteArray(data)
+                case None ->
+                    when (stream) {
+                        case Some(val bodyStream) ->
+                            body = RequestBody.fromProducer { sink -> bodyStream.upload(sink) }
+                        case None -> {}
+                    }
+            }
+            options {
+                duplex = when (stream) {
+                    case Some(_) -> policy == HttpVersionPolicy.Http2Only
+                    case None -> false
+                }
+                redirects { enabled = follow }
+            }
+        }
+        val result = js.deferred()
+        driver.retain()
+        val owner = this
+        scope.launch { owner.execute(request, result, stream, policy) }
+        return result.promise.value
+    }
+
+    private suspend fun execute(
+        request: HttpRequest,
+        result: JsDeferred,
+        stream: Producer?,
+        policy: HttpVersionPolicy
+    ) {
+        var retained = false
+        try {
+            val source = acquire(policy).execute(request)
+            val code = source.status.toInt()
+            // 半双工模式收到最终响应就停止上传。不要把中途停止的流当成完整提交。
+            val incomplete = stream?.complete == Some(false)
+            if (!request.options.duplex && code >= 200 && code < 300 && incomplete) {
+                source.close()
+                throw IllegalStateException(
+                    Some("Server responded before streaming upload completed")
+                )
+            }
+            val length = source.body.contentLength ?: -1L
+            val empty = request.method == "HEAD" || code == 204 || code == 205 || code == 304
+            val id = if (empty) {
+                source.close()
+                0
+            } else {
+                // 双工流收到响应头后仍可继续上传，直到对端结束响应或读者取消。
+                val upload = if (request.options.duplex) stream else None
+                val input = inputs
+                    .add(
+                        suspend { readChunk(source.body) },
+                        suspend {
+                            try {
+                                source.close()
+                            } finally {
+                                upload?.close()
+                            }
+                        }
+                    )
+                retained = request.options.duplex
+                input
+            }
+            js
+                .newObject()
+                .use { output ->
+                    output["httpVersion"] = JsValue.Text(versionString(source.version))
+                    output["source"] = JsValue.number(id)
+                    output["prefetch"] = JsValue.Bool(length >= 0L && length <= 32768L)
+                    output["status"] = JsValue.number(code)
+                    output["statusText"] = JsValue
+                        .Text(
+                            when (source.head.reason) {
+                                case Some(val reason) -> String.fromUtf8Lossy(reason)
+                                case None -> ""
+                            }
+                        )
+                    output["url"] = JsValue.Text(source.url.toString())
+                    output["redirected"] = JsValue.Bool(source.redirectHistory.size > 0L)
+                    js.putFields(output, source.fields)
+                    result.resolve(output.value)
+                }
+        } catch (error: Exception) {
+            ensureActive()
+            result.reject(JsValue.Text(error.message ?: "HTTP request failed"))
+        } finally {
+            if (!retained) stream?.close()
+            result.close()
+            driver.releaseWork()
+        }
+    }
+
+    suspend fun close() {
+        for (client in clients.values)
+            client.close()
+    }
+}

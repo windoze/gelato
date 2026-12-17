@@ -1,0 +1,283 @@
+package gelato
+
+import scoop.collections.HashMap
+import scoop.concurrent.*
+import scoop.http.*
+import scoop.http.asyncio.*
+import scoop.http.client.*
+import scoop.http.server.*
+import scoop.url.Url
+import scoop.v8.*
+
+private fun socketOptions(): WebSocketSessionOptions = webSocketSessionOptions {
+    incomingLimits { maxMessageBytes = 8388608L }
+}
+
+private enum Frame {
+    Text(String)
+    Binary(Array<Byte>)
+    Close(WebSocketClose)
+}
+
+private enum SocketEvent {
+    Open(String)
+    Message(Frame)
+    Sent(Int)
+}
+
+// I/O 循环读写会话，只有主循环调用 JS。为关闭帧预留最后一个发送位置。
+class SocketPipe {
+    private val outbound = Channel<Frame>(65L)
+    private val inbound = Channel<SocketEvent>(4L)
+    private var peer: WebSocketClose? = None
+    private var failure: String? = None
+
+    fun finish(close: WebSocketClose?, reason: String?) {
+        peer = close
+        failure = reason
+        outbound.close()
+        inbound.close()
+    }
+
+    fun enqueue(value: JsValue, code: Int): Boolean {
+        val frame = if (code != 0)
+            Frame.Close(WebSocketClose(Some(code.toUInt()), value.asString()))
+        else
+            when (value) {
+                case JsValue.Text(val text) -> Frame.Text(text)
+                else ->
+                    Frame.Binary(value.asObject().use { objectValue -> objectValue.copyBytes() })
+            }
+        return outbound.trySend(frame) == TrySendResult.Sent
+    }
+
+    private suspend fun writeFrames(
+        text: suspend (String) -> Unit,
+        binary: suspend (Array<Byte>) -> Unit,
+        close: suspend (WebSocketClose) -> Unit
+    ) {
+        while (true) {
+            val frame = outbound.receiveOrNone() ?: return
+            val count = when (frame) {
+                case Text(val content) -> {
+                    text(content)
+                    content.byteLength
+                }
+
+                case Binary(val bytes) -> {
+                    binary(bytes)
+                    bytes.size
+                }
+
+                case Close(val value) -> {
+                    close(value)
+                    return
+                }
+            }
+            inbound.send(SocketEvent.Sent(count.toInt()))
+        }
+    }
+
+    private suspend fun readFrames(receive: suspend () -> WebSocketMessage?) {
+        while (true) {
+            val message = receive() ?: return
+            val frame = try {
+                when (message.type) {
+                    case Text -> Frame.Text(message.readText())
+                    case Binary -> Frame.Binary(message.readBytes())
+                }
+            } finally {
+                message.close()
+            }
+            inbound.send(SocketEvent.Message(frame))
+        }
+    }
+
+    private suspend fun run(
+        protocol: String?,
+        receive: suspend () -> WebSocketMessage?,
+        text: suspend (String) -> Unit,
+        binary: suspend (Array<Byte>) -> Unit,
+        close: suspend (WebSocketClose) -> Unit
+    ) {
+        inbound.send(SocketEvent.Open(protocol ?: ""))
+        val pipe = this
+        coroutineScope<Unit> {
+            val writer = launch { pipe.writeFrames(text, binary, close) }
+            try {
+                pipe.readFrames(receive)
+            } finally {
+                writer.cancel()
+            }
+        }
+    }
+
+    suspend fun accept(protocol: String?, session: AsyncWebSocketSession) {
+        run(
+            protocol, suspend { session.receive() },
+            suspend { value -> session.sendText(value) },
+            suspend { value -> session.sendBinary(value) },
+            suspend { value ->
+                session.shutdownGracefully(value);
+                Unit
+            }
+        )
+    }
+
+    suspend fun connect(
+        client: FetchClient,
+        request: HttpWebSocketRequest,
+        options: HttpWebSocketOptions
+    ) {
+        try {
+            client
+                .acquire()
+                .withWebSocket<Unit>(request, options) { result ->
+                    when (result) {
+                        case Rejected(val response, _) ->
+                            throw IllegalStateException(
+                                Some(f"WebSocket upgrade failed (HTTP ${response.status})")
+                            )
+
+                        case Opened(val session) -> {
+                            try {
+                                run(
+                                    session.protocol, suspend { session.receive() },
+                                    suspend { value -> session.sendText(value) },
+                                    suspend { value -> session.sendBinary(value) },
+                                    suspend { value ->
+                                        session.shutdownGracefully(value);
+                                        Unit
+                                    }
+                                )
+                            } finally {
+                                peer = session.peerClose
+                            }
+                        }
+                    }
+                }
+        } catch (error: Exception) {
+            failure = Some(error.message ?: "WebSocket connection failed")
+        } finally {
+            finish(peer, failure)
+        }
+    }
+
+    suspend fun dispatch(js: JsRuntime, handler: JsFunction, id: Int, driver: EventDriver) {
+        val key = JsValue.number(id)
+        while (true) {
+            val event = inbound.receiveOrNone() ?: break
+            when (event) {
+                case Open(val protocol) ->
+                    handler.call(key, JsValue.Text("open"), JsValue.Text(protocol)).close()
+                case Sent(val size) ->
+                    handler.call(key, JsValue.Text("drain"), JsValue.number(size)).close()
+                case Message(val frame) ->
+                    when (frame) {
+                        case Text(val text) ->
+                            handler.call(key, JsValue.Text("message"), JsValue.Text(text)).close()
+                        case Binary(val data) ->
+                            js
+                                .bytes(data)
+                                .use { buffer ->
+                                    handler.call(key, JsValue.Text("message"), buffer.value).close()
+                                }
+                        case Close(_) -> {}
+                    }
+            }
+            driver.wake()
+        }
+        val code = when (peer) {
+            case Some(val status) -> (status.code ?: 1005U).toInt()
+            case None -> 1006
+        }
+        val reason = when (peer) {
+            case Some(val status) -> status.reason
+            case None -> ""
+        }
+        if (code == 1006)
+            handler
+                .call(
+                    key, JsValue.Text("error"),
+                    JsValue.Text(failure ?: "WebSocket connection closed unexpectedly")
+                )
+                .close()
+        handler.call(key, JsValue.Text("close"), JsValue.number(code), JsValue.Text(reason)).close()
+        driver.wake()
+    }
+}
+
+class WebSockets(private val js: JsRuntime, private val driver: EventDriver) {
+    private val pipes = HashMap<Int, SocketPipe>()
+    private var next = 0
+
+    fun install(scope: CoroutineScope, client: FetchClient) {
+        js
+            .registerFunction("__gelatoSocketSend") { args ->
+                val pipe = pipes[args[0].asInt()]
+                JsValue.Bool(pipe?.enqueue(args[1], args[2].asInt()) ?: false)
+            }
+        val sockets = this
+        js
+            .registerFunction("__gelatoConnect") { args ->
+                val request = httpWebSocketRequest(Url.parse(args[0].asString()))
+                val offered = args[1]
+                    .asArray()
+                    .use { array ->
+                        Array<String>(array.size.toLong()) { n -> array[n.toInt()].asString() }
+                    }
+                val options = httpWebSocketOptions {
+                    protocols = offered
+                    session = socketOptions()
+                }
+                val handler = args[2].asFunction()
+                val pipe = SocketPipe()
+                val id = register(pipe)
+                driver.retain()
+                scope.launch { pipe.connect(client, request, options) }
+                scope
+                    .launch {
+                        try {
+                            sockets.pump(id, pipe, handler)
+                        } finally {
+                            sockets.driver.releaseWork()
+                        }
+                    }
+                JsValue.number(id)
+            }
+    }
+
+    private fun register(pipe: SocketPipe): Int {
+        next += 1
+        pipes.put(next, pipe)
+        return next
+    }
+
+    private suspend fun pump(id: Int, pipe: SocketPipe, handler: JsFunction) {
+        try {
+            pipe.dispatch(js, handler, id, driver)
+        } finally {
+            pipes.remove(id)
+            handler.close()
+        }
+    }
+
+    suspend fun upgrade(exchange: Exchange, output: JsObject) {
+        val selected = output["protocol"].asString()
+        val extra = readFields(output)
+        val options = webSocketOptions {
+            session = socketOptions()
+            if (selected != "") {
+                protocol(selected)
+                requireProtocol = true
+            }
+        }
+        val pipe = SocketPipe()
+        val response = webSocket(options) { ctx, session -> pipe.accept(ctx.protocol, session) }
+        val handler = output["socket"].asFunction()
+        val id = register(pipe)
+        exchange.socket = Some(pipe)
+        exchange.reply(response.copy { fields = extra })
+        pump(id, pipe, handler)
+    }
+}

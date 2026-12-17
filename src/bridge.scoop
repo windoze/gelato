@@ -1,0 +1,32 @@
+package gelato
+
+// 与 bridge/src/lib.rs 的 repr(C) 布局一致。输入仅借用到回调返回，输出由 Rust 释放。
+@CLayout
+struct BridgeInput(val data: Ptr<UInt8>, val length: Long)
+
+@CLayout
+struct BridgeOutput(val data: Ptr<UInt8>, val length: Long, val failed: Int)
+
+@Extern(name = "gelato_oxc_free")
+private fun releaseOutput(result: BridgeOutput): Unit
+
+fun <T> borrowInput(text: String, body: (BridgeInput) -> T): T {
+    @Unsafe {
+        return text
+            .withUtf8Bytes<T> { ptr, size ->
+                @Unsafe {
+                    return@withUtf8Bytes body(BridgeInput(ptr.cast<UInt8>(), size))
+                }
+            }
+    }
+}
+
+fun takeBridgeText(result: BridgeOutput): String {
+    @Unsafe {
+        try {
+            return if (result.length == 0L) "" else String.fromUtf8(result.data, result.length)
+        } finally {
+            releaseOutput(result)
+        }
+    }
+}

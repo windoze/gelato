@@ -1,0 +1,166 @@
+package gelato
+
+import scoop.asyncio.*
+import scoop.compiler.includeStr
+import scoop.platform.io.standardError
+import scoop.platform.io.standardOutput
+import scoop.platform.io.writeLine
+import scoop.text.*
+import scoop.v8.*
+
+private const val VERSION = "0.1.0"
+
+private const val USAGE = "Usage: gelato [run] [--tsconfig file] [--no-cache] <file> [args...]"
+
+fun main(args: Array<String>): Int {
+    val command = if (args.size >= 2L) args[1] else ""
+    if (command == "-h" || command == "--help") {
+        println(USAGE)
+        println(
+            "Run a local JavaScript, TypeScript, JSX or TSX module. Arguments are in Gelato.args."
+        )
+        println("  install           Install dependencies from package.json and gelato.lock")
+        println("  add <package>     Add dependencies (-D dev, -E exact, -O optional)")
+        println("  remove <package>  Remove dependencies")
+        println("  --tsconfig file  Use this tsconfig.json for the module graph")
+        println("  --no-cache       Disable the disk transpilation cache")
+        println("  --licenses       Print third-party notices")
+        println("  -h, --help       Show help")
+        println("  -v, --version    Print version")
+        return 0
+    }
+    if (command == "--licenses") {
+        println(includeStr("../native/THIRD_PARTY_NOTICES.txt"))
+        return 0
+    }
+    if (command == "-v" || command == "--version") {
+        println("gelato " + VERSION)
+        return 0
+    }
+    if (command == "install" || command == "add" || command == "remove") return packageCommand(args)
+    var first = if (command == "run") 2L else 1L
+    var config = ""
+    var noCache = false
+    while (first < args.size && args[first].startsWith("-")) {
+        val flag = args[first]
+        first += 1L
+        if (flag == "--") break
+        if (flag == "--no-cache") {
+            noCache = true
+        } else if (flag == "--tsconfig" && first < args.size) {
+            config = args[first]
+            first += 1L
+        } else if (flag.startsWith("--tsconfig=")) {
+            config = flag.removePrefix("--tsconfig=")
+        } else {
+            standardError.writeLine(USAGE)
+            return 2
+        }
+        if (flag.startsWith("--tsconfig") && config == "") {
+            standardError.writeLine(USAGE)
+            return 2
+        }
+    }
+    if (first >= args.size) {
+        standardError.writeLine(USAGE)
+        return 2
+    }
+    val entry = first
+    val tsconfig = config
+    try {
+        return Transpiler(noCache)
+            .use { compiler ->
+                if (tsconfig != "") compiler.configure(tsconfig)
+                try {
+                    execute(
+                        compiler,
+                        args[entry],
+                        Array<String>(args.size - entry - 1L) { n -> args[entry + 1L + n] }
+                    )
+                    0
+                } catch (error: JsException) {
+                    val message = error.message ?: "JavaScript error"
+                    if (error.file != "" && error.line > 0) {
+                        val pos = compiler.position(error.file, error.line, error.column)
+                        standardError.writeLine(f"${error.file}:${pos.line}:${pos.column}")
+                    }
+                    standardError.writeLine(if (error.stack != "") error.stack else message)
+                    1
+                }
+            }
+    } catch (error: Exception) {
+        standardError.writeLine("gelato: " + (error.message ?: "runtime error"))
+        return 1
+    }
+}
+
+fun runFile(entry: String, args: Array<String>) {
+    Transpiler(false).use { compiler -> execute(compiler, entry, args) }
+}
+
+private fun execute(compiler: Transpiler, entry: String, args: Array<String>) {
+    JsRuntime()
+        .use { js ->
+            compiler.install(js)
+            val loop = eventLoop()
+            val driver = EventDriver(loop)
+            val servers = HttpServers(js, driver)
+            loop
+                .run {
+                    val inputs = BodyInputs(this, js, driver)
+                    val client = FetchClient(this, js, driver, inputs)
+                    try {
+                        servers.attach(this, inputs)
+                        servers.sockets.install(this, client)
+                        installHttp(js, client)
+                        bootstrap(js, driver, args)
+                        val url = resolveModule(compiler, entry, None)
+                        js.set("__gelatoEntry", JsValue.Text(url))
+                        js.importModuleSync("gelato:commonjs").close()
+                        val result = js.importModule(url)
+                        try {
+                            driver.drive(js, result)
+                        } finally {
+                            result.close()
+                        }
+                    } finally {
+                        try {
+                            servers.close()
+                            client.close()
+                        } finally {
+                            driver.close()
+                        }
+                    }
+                }
+        }
+}
+
+private fun bootstrap(js: JsRuntime, driver: EventDriver, args: Array<String>) {
+    js
+        .registerBinaryFunction("__gelatoWrite") { stderr, text ->
+            val output = if (stderr.asBoolean()) standardError else standardOutput
+            output.writeLine(text.asString())
+            JsValue.Undefined
+        }
+    js
+        .registerBinaryFunction("__gelatoStart") { fn, delay ->
+            JsValue.number(driver.start(fn.asFunction(), delay.asInt()))
+        }
+    js
+        .registerFunction("__gelatoCancel") { values ->
+            driver.cancel(values[0].asInt())
+            JsValue.Undefined
+        }
+    js
+        .newArray()
+        .use { values ->
+            var i = 0
+            for (arg in args) {
+                values[i] = JsValue.Text(arg)
+                i += 1
+            }
+            js.set("__gelatoArgs", values.value)
+        }
+    js.set("__gelatoVersion", JsValue.Text(VERSION))
+    js.eval(includeStr("../js/bootstrap.js"), "gelato:bootstrap").close()
+}

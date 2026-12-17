@@ -1,0 +1,217 @@
+package gelato
+
+import scoop.asyncio.*
+import scoop.concurrent.Channel
+import scoop.collections.HashMap
+import scoop.http.parseHttpContentLength
+import scoop.http.HttpVersion
+import scoop.http.server.*
+import scoop.platform.concurrent.*
+import scoop.platform.net.IpAddress
+import scoop.platform.net.SocketAddress
+import scoop.text.startsWith
+import scoop.time.Duration
+import scoop.tls.*
+
+// listen 是挂起操作，而 serve 必须同步返回绑定结果（尤其是端口 0）。
+// 每个监听器有一个独立的 I/O 循环，同一监听器上的请求共用该线程。
+class Listener(
+    credentials: ServerTls?,
+    private val maxBody: Long,
+    private val http2: Boolean
+) {
+    val requests = Channel<Exchange>(64L)
+    private val store = when (credentials) {
+        case Some(val tls) -> Some(TlsStore(tls, http2))
+        case None -> None
+    }
+    private val stop = Channel<Boolean>(1L)
+    private val lock = Mutex()
+    private val started = ConditionVariable(lock)
+    private var port = -1
+    private var thread: Thread? = None
+
+    fun announce(value: Int) {
+        lock
+            .withLock<Unit> {
+                if (port < 0) {
+                    port = value
+                    started.signal()
+                }
+            }
+    }
+
+    fun routes(): Routes = Routes(requests, maxBody, http2)
+
+    fun reload(config: ServerTls?) {
+        val tls = store ?: throw IllegalStateException(Some("Server does not use TLS"))
+        tls.reload(config)
+    }
+
+    private suspend fun runServer(scope: CoroutineScope, requested: Int, ip: IpAddress) {
+        store?.reload(None)
+        val tcp = currentEventLoop().listenTcp(SocketAddress(ip, requested))
+        try {
+            when (store) {
+                case Some(val tls) -> TlsPort(this, tcp, tls, scope).run(stop)
+
+                case None -> {
+                    val app = routes()
+                    try {
+                        val server = app.open(tcp, scope, None)
+                        announce(server.localAddress.port)
+                        val signal = stop
+                        val closer = scope
+                            .launch {
+                                if (signal.receive())
+                                    server.close()
+                                else
+                                    server.shutdownGracefully(Duration.seconds(3L))
+                            }
+                        try {
+                            server.awaitTermination()
+                        } finally {
+                            closer.cancel()
+                        }
+                    } finally {
+                        app.close()
+                    }
+                }
+            }
+        } finally {
+            tcp.close()
+        }
+    }
+
+    fun bind(host: String, requested: Int): Int {
+        val ip = IpAddress.parse(host)
+        val listener = this
+        val worker = Thread
+            .start(
+                threadAttributes {
+                    name = "gelato-http"
+                    stackSize = 8388608L
+                }
+            ) {
+                try {
+                    eventLoop().run { listener.runServer(this, requested, ip) }
+                } finally {
+                    announce(0)
+                    store?.close()
+                    requests.close()
+                }
+            }
+        thread = Some(worker)
+        val actual = lock
+            .withLock {
+                while (port < 0)
+                    started.await()
+                port
+            }
+        if (actual == 0) {
+            join()
+            throw IllegalStateException(Some("HTTP listener failed to start"))
+        }
+        return actual
+    }
+
+    fun shutdown(force: Boolean) {
+        stop.trySend(force)
+    }
+
+    fun join() {
+        thread?.join()
+    }
+}
+
+// 每个 HttpServer 的请求编号从头开始，换证期间不能共用同一张请求表。
+class Routes(
+    private val requests: Channel<Exchange>,
+    private val maxBody: Long,
+    private val http2: Boolean
+) : Closeable {
+    private val active = HashMap<String, Exchange>()
+
+    suspend fun open(
+        tcp: AsyncTcpListener,
+        scope: CoroutineScope,
+        secure: TlsServerContext?
+    ): HttpServer {
+        val maximum = maxBody
+        val routes = this
+        val enabled = http2
+        val config = httpServerOptions {
+            tls = secure
+            allowTlsHttp2 = enabled
+            allowCleartextHttp2 = enabled
+            onWebSocketCompleted = Some({ done -> routes.socketComplete(done) })
+            request {
+                onCompleted = Some({ done -> routes.complete(done) })
+                bodyLimit = Some(maximum)
+                bufferedBodyLimit = maximum
+            }
+        }
+        val app = routing { fallback(suspend { ctx -> routes.dispatch(ctx) }) }
+        return HttpServer.takeOwnership(tcp, app, scope, config)
+    }
+
+    public override fun close() {
+        for (exchange in active.values) {
+            exchange.finish()
+            exchange.socket?.finish(None, Some("Server stopped"))
+        }
+        active.clear()
+    }
+
+    private fun complete(done: HttpRequestCompletion) {
+        if (done.outcome == HttpRequestOutcome.Upgraded) return
+        val exchange = active.remove(done.requestId) ?: return
+        exchange.finish()
+        exchange.socket?.finish(None, Some("WebSocket upgrade rejected"))
+    }
+
+    private fun socketComplete(done: HttpWebSocketCompletion) {
+        val exchange = active.remove(done.context.requestId) ?: return
+        exchange.finish()
+        exchange.socket?.finish(done.peerClose, None)
+    }
+
+    private suspend fun dispatch(context: HttpContext): HttpResult {
+        val request = context.request
+        val fallback = request.headers.getSingle("Host") ?:
+            context.connection.localAddress.toString()
+        val host = when (request.head.target) {
+            case Http2(_, val authority, _) ->
+                if (authority.size > 0L) String.fromUtf8(authority) else fallback
+            else -> fallback
+        }
+        val target = when (request.head.target) {
+            case Http1(val raw) -> String.fromUtf8(raw)
+            case Http2(_, _, val path) -> String.fromUtf8(path)
+            case Connect(_) -> return text("Method Not Allowed", status = 405U)
+        }
+        val origin = (
+            when (context.connection.tls) {
+                case None -> "http://";
+                case Some(_) -> "https://"
+            }
+        ) +
+            host
+        val url = if (target.startsWith("/"))
+            origin + target
+        else if (target == "*") origin + "/" else target
+        val size = parseHttpContentLength(request.head.fields) ?: 0L
+        if (size > maxBody) return text("Payload Too Large", status = 413U)
+        // HTTP/2 DATA 可不带 Content-Length，也没有 Transfer-Encoding。
+        val framed = size > 0L || request.headers.getAll("transfer-encoding").size != 0L
+        val acceptsBody = request.method != "GET" && request.method != "HEAD"
+        val hasBody = acceptsBody && (framed || request.head.version == HttpVersion.Http2)
+        val exchange = Exchange(
+            context.requestJob, request.method, versionString(request.head.version), url,
+            request.head.fields, hasBody, request.body
+        )
+        active.put(context.requestId, exchange)
+        requests.send(exchange)
+        return exchange.receive()
+    }
+}

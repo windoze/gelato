@@ -1,0 +1,31 @@
+package gelato
+
+import scoop.platform.io.standardError
+import scoop.platform.io.standardOutput
+import scoop.platform.io.writeLine
+import scoop.text.*
+
+@Extern(name = "gelato_pm_command")
+private fun managePackages(args: BridgeInput): BridgeOutput
+
+// 包管理命令与 Oxc 共用静态库及 UTF-8 缓冲区协议，无需创建 V8 或启动子进程。
+fun packageCommand(args: Array<String>): Int {
+    val argv = StringBuilder()
+    var i = 1L
+    while (i < args.size) {
+        if (i > 1L) argv.append("\u{0000}")
+        argv.append(args[i])
+        i += 1L
+    }
+    return borrowInput<Int>(argv.toString()) { input ->
+        @Unsafe {
+            val result = managePackages(input)
+            val message = takeBridgeText(result)
+            if (result.failed == 0)
+                standardOutput.writeLine(message)
+            else
+                standardError.writeLine("gelato: " + message)
+            return@borrowInput result.failed
+        }
+    }
+}

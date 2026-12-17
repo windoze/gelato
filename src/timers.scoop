@@ -1,0 +1,119 @@
+package gelato
+
+import scoop.asyncio.EventLoop
+import scoop.collections.HashMap
+import scoop.concurrent.Channel
+import scoop.concurrent.TrySendResult
+import scoop.time.Duration
+import scoop.v8.*
+
+private struct Timer(val registration: Disposable, val callback: JsFunction)
+
+private struct Notification(val id: Int, val failure: Throwable?)
+
+// A scheduled notification may already be queued when clearTimeout runs.
+// Only the owner event loop may touch the handles and work count.
+class EventDriver(private val loop: EventLoop) : Closeable {
+    private val active = HashMap<Int, Timer>()
+    private val ready = Channel<Notification>(Long.MAX_VALUE)
+    private var nextId = 0
+    private var work = 0
+
+    fun retain() {
+        work += 1
+    }
+
+    fun releaseWork() {
+        work -= 1
+        wake()
+    }
+
+    // 从网络回调返回后也要检查微任务、未处理的拒绝和退出条件。
+    fun wake() {
+        ready.trySend(Notification(-1, None))
+    }
+
+    private fun notifyAfter(id: Int, delay: Long): Disposable = loop
+        .schedule(Duration.milliseconds(delay)) { error ->
+            // A notification selected just before shutdown may arrive after close.
+            if (ready.trySend(Notification(id, error)) == TrySendResult.Full)
+                throw IllegalStateException(Some("Timer notification failed"))
+        }
+
+    fun start(callback: JsFunction, delay: Int): Int {
+        do {
+            nextId = if (nextId == Int.MAX_VALUE) 1 else nextId + 1
+        } while (active.containsKey(nextId))
+        val id = nextId
+        active.put(id, Timer(notifyAfter(id, delay.toLong()), callback))
+        return id
+    }
+
+    fun cancel(id: Int) {
+        val timer = active.remove(id) ?: return
+        timer.registration.dispose()
+        timer.callback.close()
+    }
+
+    // Reserve id 0 for a V8 foreground poll, only while V8 has work in flight.
+    suspend fun drive(js: JsRuntime, entry: JsPromise) {
+        var delay = 1L
+        while (true) {
+            val tasks = js.pump()
+            if (entry.state == JsPromiseState.Rejected) entry.result()
+            checkRejections(js)
+            val background = js.hasPendingBackgroundTasks
+            if (tasks > 0) {
+                delay = 1L
+                yieldCoroutine()
+                continue
+            }
+            if (!background && active.size == 0L && work == 0) {
+                if (entry.state == JsPromiseState.Pending) {
+                    when (js.stalledTopLevelAwait()) {
+                        case Some(val error) -> throw error
+                        case None ->
+                            throw IllegalStateException(Some("Pending module with no active tasks"))
+                    }
+                }
+                return
+            }
+            val poll = if (background) Some(notifyAfter(0, delay)) else None
+            val event = try {
+                ready.receive()
+            } finally {
+                poll?.dispose()
+            }
+            when (event.failure) {
+                case Some(val error) -> throw error
+                case None -> {}
+            }
+            if (event.id == 0) {
+                if (delay < 16L) delay *= 2L
+                continue
+            }
+            if (event.id == -1) continue
+            val timer = active.remove(event.id) ?: continue
+            timer.callback.use { fn -> fn.call().close() }
+        }
+    }
+
+    public override fun close() {
+        for (timer in active.values) {
+            timer.registration.dispose()
+            timer.callback.close()
+        }
+        active.clear()
+        ready.close()
+    }
+}
+
+private fun checkRejections(js: JsRuntime) {
+    val reason = js.takeUnhandledRejection() ?: return
+    try {
+        val message = js.toJsString(reason)
+        throw IllegalStateException(Some("Unhandled rejection: " + message))
+    } finally {
+        reason.close()
+    }
+}

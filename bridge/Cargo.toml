@@ -1,0 +1,27 @@
+[package]
+name = "gelato_oxc"
+version = "0.1.0"
+publish = false
+rust-version = "1.98"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+oxc = { version = "=0.163.0", default-features = false, features = ["semantic", "transformer", "codegen", "ast_visit"] }
+oxc_sourcemap = "=11.0.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+json5 = "1"
+sha2 = "0.11"
+tempfile = "3"
+oxc_resolver = "=11.25.0"
+anyhow = "1"
+node-semver = "2.2.0"
+ureq = "=3.5.1"
+url = "2.5"
+base64 = "0.23"
+sha1 = "0.10"
+flate2 = "1"
+tar = { version = "0.4.46", default-features = false }

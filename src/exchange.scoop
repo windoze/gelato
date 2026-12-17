@@ -1,0 +1,94 @@
+package gelato
+
+import scoop.asyncio.*
+import scoop.concurrent.Channel
+import scoop.http.HttpField
+import scoop.http.server.*
+
+private enum Action {
+    Read
+    Reply(HttpResult)
+    Chunk(Array<Byte>)
+    End
+}
+
+// 只有网络线程操作 request 和 writer。跨线程的命令把读写与 JS 的消费速度同步，
+// 响应生产期间仍可请求下一块输入，支持直接把 request.body 返回给客户端。
+class Exchange(
+    val job: Job,
+    val method: String,
+    val version: String,
+    val url: String,
+    val fields: Array<HttpField>,
+    val hasBody: Boolean,
+    private val request: HttpRequestBody
+) {
+    var socket: SocketPipe? = None
+    private val commands = Channel<Action>(4L)
+    private val chunks = Channel<Array<Byte>?>(1L)
+    private val demand = Channel<Unit>(1L)
+    private var input: AsyncByteSource? = None
+
+    suspend fun read(): Array<Byte>? {
+        commands.send(Action.Read)
+        return chunks.receive()
+    }
+
+    fun reply(result: HttpResult) {
+        commands.trySend(Action.Reply(result))
+    }
+
+    suspend fun produce(source: Producer) {
+        try {
+            while (true) {
+                demand.receiveOrNone() ?: break
+                val chunk = source.pull() ?: break
+                commands.send(Action.Chunk(chunk))
+            }
+            commands.trySend(Action.End)
+        } finally {
+            commands.close()
+        }
+    }
+
+    private suspend fun pull() {
+        val source = input ?: request.openStream()
+        input = Some(source)
+        chunks.send(readChunk(source))
+    }
+
+    suspend fun receive(): HttpResult {
+        while (true) {
+            when (commands.receive()) {
+                case Read -> pull()
+                case Reply(val result) -> return result
+                else -> throw IllegalStateException(Some("Missing HTTP response"))
+            }
+        }
+    }
+
+    suspend fun write(writer: HttpBodyWriter) {
+        writer.flush()
+        demand.send(Unit)
+        while (true) {
+            when (commands.receive()) {
+                case Read -> pull()
+
+                case Chunk(val bytes) -> {
+                    writer.writeAll(bytes)
+                    writer.flush()
+                    demand.send(Unit)
+                }
+
+                case End -> return
+                else -> throw IllegalStateException(Some("Duplicate HTTP response"))
+            }
+        }
+    }
+
+    fun finish() {
+        commands.close()
+        chunks.close()
+        demand.close()
+    }
+}
