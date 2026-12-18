@@ -14,8 +14,11 @@ use std::{
 };
 
 mod child;
+mod head;
 mod jobs;
 mod network;
+pub(crate) mod watch;
+mod web_url;
 mod worker;
 
 static START: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -187,6 +190,16 @@ fn dispatch(op: &str, a: &Value) -> Result<Value> {
     let s = |n: usize| a[n].as_str().context("Expected a string");
     let path = || s(0).map(Path::new);
     match op {
+        "httpHead" => return head::parse(s(0)?, a[1] == true),
+        "timingSafeEqual" => {
+            use subtle::ConstantTimeEq;
+            let a = B64.decode(s(0)?)?;
+            let b = B64.decode(s(1)?)?;
+            ensure!(a.len() == b.len(), "Mismatched buffer lengths");
+            return Ok(json!(bool::from(a.ct_eq(&b))));
+        }
+        "url" => return web_url::parse(a),
+        "urlParams" => return Ok(web_url::params(s(0)?)),
         "lookup" => {
             use std::net::ToSocketAddrs;
             let rows = (s(0)?, 0)

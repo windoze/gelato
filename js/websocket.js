@@ -15,7 +15,9 @@
     if (!/^(wss?|https?):\/\//i.test(value) || value.includes("#")) {
       throw new TypeError("Invalid WebSocket URL")
     }
-    return new URL(value.replace(/^ws/i, "http")).href.replace(/^http/, "ws")
+    const url = new URL(value.replace(/^ws/i, "http"))
+    if (url.username || url.password) throw new TypeError("Invalid WebSocket URL")
+    return url.href.replace(/^http/, "ws")
   }
 
   class WebSocket {

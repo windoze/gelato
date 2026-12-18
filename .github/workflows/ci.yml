@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: xcode-27
+            target: aarch64-apple-darwin
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-26.04-arm
+            target: aarch64-unknown-linux-gnu
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      GELATO_CACHE_DIR: ${{ github.workspace }}/target/npm-cache
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - if: runner.os == 'Linux'
+        name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libatomic1 openssl
+      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@db6e4282424010726733a5f7d532cee65354fdb66ff5dbf65602b9144863aeb1
+        with:
+          version: 0.1.0-alpha.8
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target/npm-cache/packages-v1/tarballs
+          key: gelato-${{ matrix.target }}-${{ hashFiles('bridge/Cargo.lock', 'tests/frameworks/**/gelato.lock') }}
+      - name: Check Rust and build the static bridge
+        working-directory: bridge
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          python ../scripts/build_oxc.py
+      - name: Build Gelato and test Scoop sources
+        run: |
+          scoop fmt . --check
+          scoop pm resolve .
+          scoop pm resolve . --purpose test
+          scoop build . --release --locked -o target/gelato
+          scoop check . --release --tests --frozen
+          scoop test . --release --frozen
+          python scripts/verify_binary.py target/gelato "${{ matrix.target }}"
+      - name: Runtime, package manager, Node, HTTP, watch and upgrade
+        run: |
+          for suite in cli typescript packages install commands node async_node http_runtime live development; do
+            python "tests/$suite.py" target/gelato -v
+          done
+      - name: Express, Koa, Hono and Vite 4
+        run: python tests/frameworks.py target/gelato
+      - name: React build, dependency optimization and HMR
+        run: python tests/react_vite.py target/gelato
+      - if: runner.os == 'macOS'
+        name: Verify React Fast Refresh in Chromium
+        run: |
+          python -m pip install playwright==1.58.0
+          python -m playwright install chromium
+          python tests/react_vite.py target/gelato --offline --browser
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gelato-${{ matrix.target }}
+          path: |
+            target/gelato
+            target/gelato.sha256
+          if-no-files-found: error

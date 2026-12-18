@@ -1,4 +1,4 @@
-((encode, decode, parseURL, send, listen, stop) => {
+((encode, decode, send, listen, stop) => {
   "use strict"
   const reloadTLS = globalThis.__gelatoReloadTLS
   delete globalThis.__gelatoReloadTLS
@@ -8,57 +8,9 @@
   delete globalThis.__gelatoStreams
   delete globalThis.__gelatoEncode
   delete globalThis.__gelatoDecode
-  delete globalThis.__gelatoURL
   delete globalThis.__gelatoFetch
   delete globalThis.__gelatoListen
   delete globalThis.__gelatoStop
-
-  function queryPart(value) {
-    const text = value.replace(/\+/g, " ")
-    try {
-      return decodeURIComponent(text)
-    } catch {
-      return text
-    }
-  }
-
-  // URL 的解析和相对路径合并由 scoop.url 完成。这里只拆分规范化的结果。
-  class URL {
-    constructor(input, base) {
-      try {
-        this.href = parseURL(String(input), base === undefined ? "" : String(base))
-      } catch (error) {
-        throw new TypeError("Invalid URL: " + error.message)
-      }
-      const [, protocol, host, pathname, search, hash] =
-        /^((?:https?|wss?|file):)\/\/([^/]*)([^?#]*)(\?[^#]*)?(#.*)?$/.exec(this.href)
-      this.protocol = protocol
-      this.host = host
-      this.origin = protocol === "file:" ? "null" : protocol + "//" + host
-      this.hostname = host.replace(/:\d+$/, "")
-      this.port = host.slice(this.hostname.length + 1)
-      this.pathname = pathname
-      this.search = search || ""
-      this.hash = hash || ""
-      const pairs = []
-      for (const part of this.search.slice(1).split("&")) {
-        if (!part) continue
-        const i = part.indexOf("=")
-        pairs.push(i < 0 ? [queryPart(part), ""] :
-          [queryPart(part.slice(0, i)), queryPart(part.slice(i + 1))])
-      }
-      this.searchParams = Object.freeze({
-        get(name) { return pairs.find(([k]) => k === String(name))?.[1] ?? null },
-        getAll(name) { return pairs.filter(([k]) => k === String(name)).map(([, v]) => v) },
-        has(name) { return this.get(name) !== null },
-        *entries() { for (const pair of pairs) yield pair.slice() },
-        [Symbol.iterator]() { return this.entries() }
-      })
-      Object.freeze(this)
-    }
-    toString() { return this.href }
-    toJSON() { return this.href }
-  }
 
   const token = /^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$/
   function headerName(name) {
@@ -151,7 +103,11 @@
       this.headers = new Headers(headers)
       let data = null
       if (body != null) {
-        if (body instanceof ReadableStream) {
+        if (body instanceof URLSearchParams) {
+          data = encode(body.toString())
+          if (!this.headers.has("content-type"))
+            this.headers.set("content-type", "application/x-www-form-urlencoded;charset=UTF-8")
+        } else if (body instanceof ReadableStream) {
           if (body.locked || streams.disturbed(body)) throw new TypeError("Body stream unavailable")
           data = body
         } else if (body[Symbol.asyncIterator]) data = ReadableStream.from(body)
@@ -208,7 +164,9 @@
   class Request extends Body {
     constructor(input, init = {}, version = undefined) {
       const source = input instanceof Request ? input : null
-      const url = source ? source.url : new URL(input).href
+      const parsed = source ? null : new URL(input)
+      if (parsed?.username || parsed?.password) throw new TypeError("URL credentials are not supported")
+      const url = source ? source.url : parsed.href
       if (!/^https?:/.test(url)) throw new TypeError("Expected an HTTP or HTTPS URL")
       const method = String(init.method ?? source?.method ?? "GET").toUpperCase()
       if (!token.test(method) || ["CONNECT", "TRACE", "TRACK"].includes(method)) {
@@ -372,4 +330,4 @@
 
   Object.assign(globalThis, { Headers, Request, Response, URL, fetch })
   return serve
-})(__gelatoEncode, __gelatoDecode, __gelatoURL, __gelatoFetch, __gelatoListen, __gelatoStop)
+})(__gelatoEncode, __gelatoDecode, __gelatoFetch, __gelatoListen, __gelatoStop)

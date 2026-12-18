@@ -10,7 +10,8 @@ import scoop.v8.*
 
 private const val VERSION = "0.1.0"
 
-private const val USAGE = "Usage: gelato [run] [--tsconfig file] [--no-cache] <file> [args...]"
+private const val USAGE =
+    "Usage: gelato [run] [--watch] [--tsconfig file] [--no-cache] <file> [args...]"
 
 fun main(args: Array<String>): Int {
     val command = if (args.size >= 2L) args[1] else ""
@@ -29,6 +30,7 @@ fun main(args: Array<String>): Int {
         println("  add <package>     Add dependencies (-D dev, -E exact, -O optional)")
         println("  remove <package>  Remove dependencies")
         println("  --tsconfig file  Use this tsconfig.json for the module graph")
+        println("  --watch          Restart when the entry, imports or tsconfig change")
         println("  --no-cache       Disable the disk transpilation cache")
         println("  --licenses       Print third-party notices")
         println("  -h, --help       Show help")
@@ -74,6 +76,7 @@ fun main(args: Array<String>): Int {
             inlineMode = if (flag == "-p" || flag == "--print") "print" else "eval"
             break
         }
+        if (flag == "--watch") return packageCommand(args)
         if (flag == "--no-cache") {
             noCache = true
         } else if (flag == "--tsconfig" && first < args.size) {

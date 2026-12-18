@@ -94,6 +94,7 @@ pub(super) fn listen(task: Task, args: Value) -> Result<Value> {
                 incoming=listener.accept()=>{
                     let (socket,_)=incoming?;
                     socket.set_nodelay(true)?;
+                    let options=socket2::SockRef::from(&socket).try_clone()?;
                     let Some(owner)=task.owner.upgrade()else{break};
                     let peer=Task::new(&owner);
                     let commands=peer.channel();
@@ -107,7 +108,7 @@ pub(super) fn listen(task: Task, args: Value) -> Result<Value> {
                                 Ok(Ok(stream))=>{
                                     info["tls"]=tls_info(stream.get_ref().1);
                                     parent.send("accept",info);
-                                    peer.clone().spawn(transport(peer,commands,stream));
+                                    peer.clone().spawn(transport(peer,commands,stream, options));
                                 }
                                 _=>{
                                     if let Some(mail)=peer.owner.upgrade(){mail.remove(peer.id);}
@@ -117,7 +118,7 @@ pub(super) fn listen(task: Task, args: Value) -> Result<Value> {
                         });
                     }else{
                         parent.send("accept",info);
-                        peer.clone().spawn(transport(peer,commands,socket));
+                        peer.clone().spawn(transport(peer,commands,socket, options));
                     }
                 }
             }
@@ -135,6 +136,7 @@ pub(super) fn connect(task: Task, args: Value) {
             .await
             .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
         socket.set_nodelay(true)?;
+        let options = socket2::SockRef::from(&socket).try_clone()?;
         let mut info = addresses(&socket)?;
         if args["tls"] == true {
             let domain =
@@ -146,10 +148,10 @@ pub(super) fn connect(task: Task, args: Value) {
             .await??;
             info["tls"] = tls_info(stream.get_ref().1);
             task.send("connect", info);
-            transport(task, rx, stream).await
+            transport(task, rx, stream, options).await
         } else {
             task.send("connect", info);
-            transport(task, rx, socket).await
+            transport(task, rx, socket, options).await
         }
     });
 }
@@ -158,6 +160,7 @@ async fn transport<S: AsyncRead + AsyncWrite + Unpin>(
     task: Task,
     mut rx: Receiver,
     socket: S,
+    options: socket2::Socket,
 ) -> Result<()> {
     let (mut rd, mut wr) = tokio::io::split(socket);
     let (tx, mut writes) = tokio::sync::mpsc::unbounded_channel::<Option<Vec<u8>>>();
@@ -187,6 +190,7 @@ async fn transport<S: AsyncRead + AsyncWrite + Unpin>(
                     Some("write")=>tx.send(Some(B64.decode(cmd[1].as_str().context("Missing bytes")?)?)).map_err(|_|io::Error::from(io::ErrorKind::BrokenPipe))?,
                     Some("end")=>{let _=tx.send(None);}
                     Some("read")=>read=true,
+                    Some("noDelay")=>options.set_tcp_nodelay(cmd[1]==true)?,
                     _=>break,
                 }
             }

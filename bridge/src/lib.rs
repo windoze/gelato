@@ -6,6 +6,7 @@ mod config;
 mod node;
 mod packages;
 mod pm;
+mod watch;
 
 use cache::{Artifact, Cache};
 use config::Configs;

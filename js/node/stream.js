@@ -8,7 +8,7 @@ export class Stream extends EventEmitter {
     if(this.destroyed)return this
     this.destroyed=true
     this._wake?.()
-    if(error)this.emit("error",error)
+    if(error){this.errored=error;this.emit("error",error)}
     this.emit("close")
     return this
   }
@@ -22,6 +22,13 @@ export class Readable extends Stream {
   readable=true
   constructor(opts={}){
     super()
+    const source=this
+    this._readableState={
+      get endEmitted(){return source.readableEnded},
+      get ended(){return source._eof},
+      get length(){return source.readableLength},
+      get errorEmitted(){return !!source.errored}
+    }
     this._object=!!(opts.objectMode||opts.readableObjectMode)
     this.readableHighWaterMark=opts.highWaterMark??(this._object?16:65536)
     if(opts.read)this._read=opts.read
@@ -82,6 +89,12 @@ export class Readable extends Stream {
       }
     })
   }
+  once(type,fn){
+    super.once(type,fn)
+    if(type==="data")this.resume()
+    if(type==="readable")this._schedule()
+    return this
+  }
   on(type,fn){
     super.on(type,fn)
     if(type==="data")this.resume()
@@ -89,6 +102,12 @@ export class Readable extends Stream {
     return this
   }
   read(){const chunk=this._queue.shift()??null;this._schedule();if(chunk===null)this._request();return chunk}
+  unshift(value,encoding){
+    if(this.readableEnded)throw new Error("Unshift after end")
+    if(value?.length)this._queue.unshift(this._object?value:Buffer.from(value,encoding))
+    this._schedule()
+    return this.readableLength<this.readableHighWaterMark
+  }
   pause(){this._flowing=false;return this}
   resume(){this._flowing=true;this._schedule();return this}
   isPaused(){return !this._flowing}
@@ -117,6 +136,14 @@ export class Readable extends Stream {
 
 function writable(s,opts){
   s.writable=true
+  s.writableCorked=0
+  s._writableState={
+    get length(){return s.writableLength},
+    get finished(){return s.writableFinished},
+    get ended(){return s.writableEnded},
+    get errorEmitted(){return !!s.errored},
+    get needDrain(){return !!s._drain}
+  }
   s._writes=[]
   s._objectWrite=opts.objectMode||opts.writableObjectMode
   s.writableHighWaterMark=opts.highWaterMark??(s._objectWrite?16:65536)
@@ -147,7 +174,7 @@ export class Writable extends Stream {
     return ok
   }
   _advance(){
-    if(this._busy||this.destroyed||this.writableFinished)return
+    if(this._busy||this.destroyed||this.writableFinished||this.writableCorked)return
     const item=this._writes.shift()
     if(!item&&!this.writableEnded)return
     this._busy=true
@@ -171,7 +198,10 @@ export class Writable extends Stream {
       else done()
     }catch(e){done(e)}
   }
+  cork(){this.writableCorked=(this.writableCorked||0)+1}
+  uncork(){if(this.writableCorked && !--this.writableCorked)this._advance()}
   end(chunk,enc,cb){
+    this.writableCorked=0
     if(typeof chunk==="function"){cb=chunk;chunk=null}
     if(typeof enc==="function"){cb=enc;enc=undefined}
     if(cb)this.once("finish",cb)
@@ -184,7 +214,7 @@ export class Writable extends Stream {
 export class Duplex extends Readable {
   constructor(opts={}){super(opts);writable(this,opts)}
 }
-for(const key of ["write","end","_advance"])Object.defineProperty(Duplex.prototype,key,Object.getOwnPropertyDescriptor(Writable.prototype,key))
+for(const key of ["write","end","_advance","cork","uncork"])Object.defineProperty(Duplex.prototype,key,Object.getOwnPropertyDescriptor(Writable.prototype,key))
 export class Transform extends Duplex {
   constructor(opts={}){
     super(opts)

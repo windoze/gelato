@@ -219,6 +219,7 @@ pub(super) fn submit(a: &Value) -> Result<Value> {
     let args = a[1].clone();
     let mut info = Value::Null;
     match a[0].as_str().context("Invalid job")? {
+        "watch" => super::watch::start(task, args)?,
         "listen" => info = super::network::listen(task, args)?,
         "connect" => super::network::connect(task, args),
         "spawn" => info = super::child::start(task, args)?,

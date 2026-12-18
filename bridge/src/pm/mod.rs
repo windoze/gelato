@@ -275,6 +275,12 @@ fn run(opts: Options) -> Result<String> {
 }
 
 pub fn command(input: &str) -> (i32, String) {
+    if input.split('\0').any(|s| s == "--watch") {
+        let outcome = crate::watch::command(input.split('\0').collect());
+        if outcome.0 >= 0 {
+            return outcome;
+        }
+    }
     let mut args = input.split('\0');
     let cmd = args.next().unwrap_or("");
     if matches!(cmd, "run" | "x" | "init") {

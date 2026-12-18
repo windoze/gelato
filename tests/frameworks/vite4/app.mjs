@@ -7,7 +7,7 @@ const config = {configFile:false, root:process.cwd(), logLevel:"error"}
 const result = await build({...config, build:{write:false, rollupOptions:{input:"demo.js"}}})
 assert(result.output[0].code.includes("Gelato Vite 42"))
 const s = await createServer({...config,
-  server:{hmr:false, host:"127.0.0.1", port:0}, optimizeDeps:{disabled:true}})
+  server:{host:"127.0.0.1", port:0}, optimizeDeps:{entries:["demo.js"]}})
 try {
   await s.listen()
   const res = await fetch("http://127.0.0.1:"+s.httpServer.address().port+"/demo.js")

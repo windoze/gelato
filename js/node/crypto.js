@@ -43,4 +43,14 @@ export function randomFillSync(buffer,offset=0,size=buffer.byteLength-offset){
   new Uint8Array(buffer.buffer??buffer,(buffer.byteOffset??0)+offset,size).set(randomBytes(size))
   return buffer
 }
-export default {randomFillSync,hash,getHashes,createHash,createHmac,randomBytes,randomUUID,getRandomValues,webcrypto}
+export function timingSafeEqual(a,b){
+  function bytes(value){
+    if(ArrayBuffer.isView(value))return Buffer.from(value.buffer,value.byteOffset,value.byteLength)
+    if(value instanceof ArrayBuffer||value instanceof SharedArrayBuffer)return Buffer.from(value)
+    throw new TypeError("Expected an ArrayBuffer or view")
+  }
+  const left=bytes(a),right=bytes(b)
+  if(left.length!==right.length)throw Object.assign(new RangeError("Input buffers must have the same byte length"),{code:"ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH"})
+  return host("timingSafeEqual",left.toString("base64"),right.toString("base64"))
+}
+export default {timingSafeEqual,randomFillSync,hash,getHashes,createHash,createHmac,randomBytes,randomUUID,getRandomValues,webcrypto}

@@ -114,6 +114,7 @@ export class Socket extends Duplex {
     if(this._id){control(this._id,"close");release(this._id)}
     return super.destroy(error)
   }
+  setNoDelay(value=true){if(this._id)control(this._id,"noDelay",!!value);return this}
   destroySoon(){this.end();return this}
   address(){return this._local||{}}
   get readyState(){return this.connecting?"opening":this.destroyed?"closed":this.writableEnded?"readOnly":this.readableEnded?"writeOnly":"open"}
@@ -146,7 +147,7 @@ export class Server extends EventEmitter {
         if(kind==="accept"){
           const socket=new (this.options.socketType||Socket)(this.options)._attach(data.id,data)
           this._clients.add(socket)
-          socket.once("close",()=>{this._clients.delete(socket);this._checkClose()})
+          socket.once("close",()=>{if(this._clients.delete(socket))this._checkClose()})
           this.emit(data.tls?"secureConnection":"connection",socket)
         }else if(kind==="handshakeError")this.emit("tlsClientError",new Error(data))
         else if(kind==="error")this.emit("error",jobError(data,"listen"))

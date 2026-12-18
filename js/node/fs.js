@@ -1,4 +1,4 @@
-import {asyncFile,host} from "gelato:node-internal"
+import {asyncFile,host,subscribe,control,release,ref,jobError} from "gelato:node-internal"
 import {Buffer} from "node:buffer"
 import {fileURLToPath} from "node:url"
 import {EventEmitter} from "node:events"
@@ -275,7 +275,7 @@ export function write(fd,...args){
   new FileHandle(fd).write(...args).then(({bytesWritten,buffer})=>cb(null,bytesWritten,buffer),cb)
 }
 
-// 轮询通过异步 stat/readdir 执行。每个 watcher 至多有一批 I/O 在途。
+// watchFile 的接口要求周期性比较 Stats，watch 则交给原生事件后端。
 const watched=new Map()
 class Watcher extends EventEmitter {
   constructor(ms,scan) {
@@ -319,31 +319,79 @@ export function unwatchFile(file,fn){
   if(fn)w.off("change",fn)
   if(!fn || !w.listenerCount("change"))w.close()
 }
-export function watch(file,opts,fn){
-  if(typeof opts==="function"){fn=opts;opts={}}
-  const dir=path(file)
-  let previous
-  const watcher=new Watcher(opts?.interval??180,async self=>{
-    const current=new Map()
-    const record=(name,meta)=>current.set(name,meta.mtimeMs+"/"+meta.size+"/"+meta.ino)
-    const info=await promises.stat(dir,{throwIfNoEntry:false})
-    if(info?.isDirectory()){
-      const names=await promises.readdir(dir,{recursive:!!opts?.recursive})
-      await Promise.all(names.map(async name=>{
-        const meta=await promises.lstat(join(dir,name),{throwIfNoEntry:false})
-        if(meta)record(name,meta)
-      }))
-    }else if(info)record(basename(dir),info)
-    if(previous&&!self.closed)for(const name of new Set([...previous.keys(),...current.keys()])){
-      if(previous.get(name)!==current.get(name))
-        self.emit("change",!current.has(name)||!previous.has(name)?"rename":"change",output(name,opts))
+class FSWatcher extends EventEmitter {
+  constructor(file, opts) {
+    super()
+    this.closed = false
+    this._signal = opts.signal
+    this._abort = () => this.close()
+    if (opts.signal?.aborted) {
+      queueMicrotask(this._abort)
+      return
     }
-    previous=current
-  })
+    const [id] = host("submit","watch",{path:file,recursive:!!opts.recursive})
+    this._id = subscribe(id,(kind,data)=>{
+      if (this.closed) return
+      if (kind === "fs") this.emit("change",data[0],output(data[1],opts))
+      if (kind === "error") {
+        this.close()
+        this.emit("error",jobError(data,"watch",file))
+      }
+    })
+    opts.signal?.addEventListener("abort",this._abort,{once:true})
+    if (opts.persistent===false) this.unref()
+  }
+  ref(){ref(this._id);return this}
+  unref(){ref(this._id,false);return this}
+  close(){
+    if(this.closed)return
+    this.closed=true
+    this._signal?.removeEventListener("abort",this._abort)
+    if(this._id!==undefined){control(this._id,"close");release(this._id)}
+    queueMicrotask(()=>this.emit("close"))
+  }
+}
+
+export function watch(file,opts,fn) {
+  if(typeof opts==="function"){fn=opts;opts={}}
+  if(typeof opts==="string")opts={encoding:opts}
+  const watcher=new FSWatcher(path(file),opts??{})
   if(fn)watcher.on("change",fn)
-  if(opts?.signal?.aborted)watcher.close()
-  else opts?.signal?.addEventListener("abort",()=>watcher.close(),{once:true})
   return watcher
+}
+
+// 在调用时订阅，避免在第一次 next() 前丢失事件。
+promises.watch=function(file,opts={}) {
+  const queue=[],pending=[]
+  let stopped=false, error
+  const w=watch(file,opts,(eventType,filename)=>{
+    const value={eventType,filename}
+    if(pending.length)pending.shift().resolve({value,done:false})
+    else if(queue.length>=(opts.maxQueue??2048)) {
+      if(opts.overflow==="throw")finish(new Error("File watcher queue overflow"))
+      else {queue.shift();queue.push(value)}
+    } else queue.push(value)
+  })
+  function finish(e) {
+    if(stopped)return
+    stopped=true
+    error=e
+    queue.length=0
+    w.close()
+    for(const p of pending.splice(0))e?p.reject(e):p.resolve({done:true})
+  }
+  w.on("error",finish)
+  w.on("close",()=>finish(opts.signal?.aborted ? Object.assign(new Error("Watch aborted"),{name:"AbortError",code:"ABORT_ERR"}) : undefined))
+  return {
+    [Symbol.asyncIterator](){return this},
+    async next(){
+      if(error)throw error
+      if(stopped)return {done:true}
+      if(queue.length)return {value:queue.shift(),done:false}
+      return new Promise((resolve,reject)=>pending.push({resolve,reject}))
+    },
+    async return(){finish();return {done:true}}
+  }
 }
 
 export default {watch,watchFile,unwatchFile,

@@ -1,6 +1,5 @@
 package gelato
 
-import scoop.text.startsWith
 import scoop.collections.HashMap
 import scoop.compiler.includeStr
 import scoop.http.HttpField
@@ -8,7 +7,6 @@ import scoop.http.HttpVersion
 import scoop.http.server.*
 import scoop.platform.io.standardError
 import scoop.platform.io.writeLine
-import scoop.url.Url
 import scoop.v8.*
 import scoop.v8.asyncio.await
 
@@ -46,28 +44,6 @@ fun readBody(message: JsObject): Array<Byte>? = when (val body = message["body"]
     else -> Some(body.asObject().use { data -> data.copyBytes() })
 }
 
-private fun parseUrl(input: String, base: String): String {
-    val url = if (base == "") Url.parse(input) else Url.parse(base).resolve(input)
-    if (url.scheme == Some("file") && url.toString().startsWith("file:///")) return url.toString()
-    if (url.scheme !=
-        Some("http") &&
-        url.scheme !=
-        Some("https") &&
-        url.scheme !=
-        Some("ws") &&
-        url.scheme !=
-        Some("wss")
-    )
-        throw IllegalArgumentException(Some("Expected a local file, HTTP or WebSocket URL"))
-    val target = url.httpAbsoluteTarget()
-    if (url.authority!!.encodedUserInfo != None)
-        throw IllegalArgumentException(Some("URL credentials are not supported"))
-    return when (url.encodedFragment) {
-        case Some(val fragment) -> target + "#" + fragment
-        case None -> target
-    }
-}
-
 fun installHttp(js: JsRuntime, client: FetchClient) {
     js
         .registerFunction("__gelatoEncode") { args ->
@@ -78,10 +54,7 @@ fun installHttp(js: JsRuntime, client: FetchClient) {
             JsValue
                 .Text(args[0].asObject().use { data -> String.fromUtf8Lossy(data.copyBytes()) })
         }
-    js
-        .registerBinaryFunction("__gelatoURL") { input, base ->
-            JsValue.Text(parseUrl(input.asString(), base.asString()))
-        }
+    js.eval(includeStr("../js/web-url.js"), "gelato:web-url").close()
     js
         .registerFunction("__gelatoFetch") { args ->
             args[0].asObject().use { request -> client.fetch(request) }

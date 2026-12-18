@@ -67,7 +67,7 @@ gelato --version
 - console.log、info 和 debug 写入标准输出，warn 和 error 写入标准错误。支持 setTimeout、clearTimeout、queueMicrotask 和顶层 await。入口完成后仍会执行未取消的定时器。
 - 正常执行退出码为 0，脚本可通过 process.exitCode 指定退出码。脚本错误、未处理的拒绝或没有活跃任务的未完成顶层 await 返回 1。命令行用法错误返回 2。
 
-文件读取是同步操作，暂不支持远程模块加载。事件循环以定时器、进行中的网络操作、WebSocket、监听器和 V8 报告的后台工作为存活依据，单独的等待中 Promise 或 Atomics.waitAsync 不会保持进程运行。循环依赖中若顶层 await 等待同一组模块完成求值，程序会报告未完成的 await 及其位置。
+模块源码同步读取，暂不支持远程模块加载。事件循环以定时器、进行中的网络操作、WebSocket、监听器和 V8 报告的后台工作为存活依据，单独的等待中 Promise 或 Atomics.waitAsync 不会保持进程运行。循环依赖中若顶层 await 等待同一组模块完成求值，程序会报告未完成的 await 及其位置。
 
 ## 初始化项目和运行脚本
 
@@ -188,27 +188,40 @@ console.log(require.resolve("clsx"))
 - 从 ES 模块导入 CommonJS 时，默认导出是 `module.exports`，可静态识别的属性和转导出提供命名导出快照。动态生成的键或运行中更新的属性请通过默认导出访问。`import data from "./data.json" with { type: "json" }` 与 `require("./data.json")` 共享同一对象，也允许省略 JSON 导入属性。
 - 在 JS、TS 和 JSX 的 ES 模块中，未被局部声明覆盖的 `require` 自动绑定到当前文件，也可以显式使用 `createRequire(import.meta.url)`。同步加载 ES 模块返回命名空间，若模块显式导出 `"module.exports"` 则返回该值。依赖图包含顶层 `await` 时，`require` 会在执行前抛出 `ERR_REQUIRE_ASYNC_MODULE`，请改用 `await import(...)`。
 
+## 开发时自动重启
+
+~~~sh
+gelato --watch examples/http/main.js
+gelato run --watch --tsconfig tsconfig.json src/main.ts argument
+~~~
+
+在 macOS 和 Linux 上，`--watch` 用同一个可执行文件启动子进程，保留命令行参数和标准输入输出。它跟踪入口、加载的本地依赖、读取的 TypeScript 配置以及入口同目录的 package.json 和 tsconfig.json。短时间的连续保存会合并成一次重启。程序正常退出或报错后仍继续监听，修复语法错误后保存即可重试。按 Ctrl+C 停止监听并结束子进程。
+
+`fs.watch` 与 `fs.promises.watch` 使用 macOS FSEvents 或 Linux inotify，支持递归目录、单文件原子替换、AbortSignal 和非持久监听。不同系统可能合并事件，同一次保存也可能触发多次通知。需要比较两次 stat 结果时可以使用 `fs.watchFile`，该接口仍按间隔轮询。
+
 ## Node.js 兼容接口
 
 支持 `node:` 前缀和裸名称。ES 模块和 CommonJS 共享同一组内置模块。通过 `node:module` 的 `builtinModules` 和 `isBuiltin` 查询已提供的入口。当前实现覆盖下表中的常见用法，不能保证所有 Node 应用都能直接运行。
 
 | 模块 | 已实现的主要能力 |
 | --- | --- |
-| module、path、url | createRequire、路径拼接与解析、本地文件 URL 和路径互转 |
+| module、path、url | createRequire、路径拼接与解析、URL、URLSearchParams、本地文件 URL 和路径互转 |
 | process、os、perf_hooks | 参数、环境变量快照、工作目录、标准输入输出、错误输出、退出码、进程与主机信息、hrtime 和 performance.now |
 | buffer、string_decoder | Uint8Array 派生的 Buffer、UTF-8、十六进制、Base64、整数和浮点读写、跨块 UTF-8 解码 |
 | fs、fs/promises | 异步文件读写、FileHandle、位置读写、分块读写流、目录遍历、元数据、链接、watch 与 watchFile，以及对应的常用同步接口 |
 | events、timers、timers/promises | EventEmitter、once、异步事件迭代、定时器和可取消的延时 Promise |
 | stream、stream/promises | Readable、Writable、Duplex、Transform、PassThrough、pipeline、finished、Web Streams 转换 |
-| http、https | 基于 Gelato.serve 和 fetch 的 createServer、request、get、请求和响应流，HTTPS 服务使用 PEM 证书与私钥 |
-| crypto | SHA-1、SHA-256、SHA-384、SHA-512 摘要和 HMAC、随机字节、UUID、getRandomValues、subtle.digest |
+| http、https | createServer、request、get、HTTP/1.1 请求和响应流、upgrade 事件与原始套接字，HTTPS 服务使用 PEM 证书与私钥 |
+| crypto | SHA-1、SHA-256、SHA-384、SHA-512 摘要和 HMAC、timingSafeEqual、随机字节、UUID、getRandomValues、subtle.digest |
 | assert、assert/strict、util、util/types、querystring | 常用断言、promisify、callbackify、格式化、类型判断及查询字符串编解码 |
 | net、tls | TCP 服务与连接、双工流、半关闭、超时、TLS 客户端与服务端、PEM 证书与密钥、CA 和 ALPN |
 | child_process | spawn、exec、execFile、标准流、超时和信号，以及 spawnSync、execFileSync、execSync |
 | worker_threads、v8 | 独立线程与 V8 实例、JS / TS 入口与 eval、workerData、parentPort、postMessage、terminate、进程内 MessageChannel 和 V8 值序列化 |
 | async_hooks、dns、zlib 等 | Promise 上下文中的 AsyncLocalStorage、lookup、常用压缩接口及框架需要的部分辅助接口 |
 
-异步文件操作交给阻塞线程池，TCP、TLS 和异步子进程接入静态链接的 Tokio。每个 V8 实例通过独立队列接收完成通知，有活动任务时按 1 到 8 毫秒间隔取回结果。文件监听使用轮询，HTTP 客户端发送前会缓冲请求正文。TLS 客户端始终验证证书，测试自签名服务时请传入 `ca`。暂不支持通过 `rejectUnauthorized: false` 跳过验证、双向认证和 Unix 域套接字。
+HTTP/1.1 服务端可以用 `server.on("upgrade", (request, socket, head) => …)` 接手连接。客户端在 `http.request` 或 `https.request` 中设置 Upgrade 和 Connection 请求头，通过 `request.on("upgrade", (response, socket, head) => …)` 接收 101 应答。`head` 是 HTTP 头之后已读取的原始字节，交给上层协议时只消费一次。升级后由应用负责管理套接字。使用 `Gelato.serve` 的 WebSocket 服务仍调用 `server.upgrade(request)`。
+
+异步文件操作交给阻塞线程池，TCP、TLS 和异步子进程接入静态链接的 Tokio。每个 V8 实例通过独立队列接收完成通知，有活动任务时按 1 到 8 毫秒间隔取回结果。HTTP 客户端发送前会缓冲请求正文。TLS 客户端始终验证证书，测试自签名服务时请传入 `ca`。暂不支持通过 `rejectUnauthorized: false` 跳过验证、双向认证和 Unix 域套接字。
 
 Worker 在独立的 Scoop 线程中执行，和主线程共用进程。消息经过 V8 序列化，支持循环引用、BigInt 和类型化数组。转移 ArrayBuffer 会分离发送端的缓冲区，接收端获得字节副本。暂不支持在线程间传递 MessagePort 或共享 SharedArrayBuffer。为兼容部分 npm 包的版本检测，`process.versions.node` 报告 `22.14.0`，真实版本使用 `process.versions.gelato` 查询。部分流、定时器、错误类型和事件顺序与 Node 有差异。原生 Node 扩展和完整 Web Crypto 仍未提供。
 
@@ -368,7 +381,8 @@ try {
 - fetch(input, init) 接受 HTTP 或 HTTPS 地址、URL 对象或 Request。init 支持 method、headers、body、http2 和 redirect。重定向默认采用 follow，也可选 manual 或 error。HTTP 4xx 和 5xx 正常返回 Response，网络错误会拒绝 Promise。
 - Request 和 Response 的正文支持字符串、ArrayBuffer 和类型化数组。使用 text()、json()、bytes() 或 arrayBuffer() 异步读取。非空正文只能消费一次，需要多次读取时请先 clone()。bodyUsed 表示是否已经消费。Response 提供 status、statusText、ok、url 和 redirected，也可用 Response.json() 与 Response.redirect() 创建响应。
 - Headers 支持对象和键值对数组，以不区分大小写的方式查找字段。可用 getSetCookie() 单独读取每个 Set-Cookie。传输层管理 Host、Content-Length 和连接相关字段。
-- URL 支持 HTTP(S)、WS(S)、本地 file:/// 地址及相对解析，提供只读的 pathname、search 和 searchParams 等属性。searchParams 支持 get、getAll、has 和迭代。
+- 全局和 `node:url` 共享 URL、URLSearchParams。支持相对解析、国际化域名、IPv6、可写的 href、host、pathname、search、hash 等属性，以及 URL.canParse 和 URL.parse。
+- `url.searchParams` 与 URL 双向同步。URLSearchParams 支持字符串、键值对序列和对象，保留重复键和迭代顺序，支持 append、set、delete、getAll、has、sort、forEach 和 size。作为请求或响应正文时按表单编码，未指定 Content-Type 时使用 `application/x-www-form-urlencoded;charset=UTF-8`。
 
 ## 流式 HTTP、WebSocket 和 TLS
 
@@ -534,9 +548,23 @@ python3 tests/async_node.py target/gelato -v
 python3 tests/frameworks.py target/gelato
 python3 tests/http_runtime.py target/gelato -v
 python3 tests/live.py target/gelato -v
+python3 tests/development.py target/gelato -v
+python3 tests/react_vite.py target/gelato
 ~~~
 
-框架测试从固定的 `gelato.lock` 安装真实 npm 包，将单文件程序复制到临时目录并清空 PATH。首次运行需要访问 npm registry，缓存齐全后可加 `--offline`。Express 5.3.0 和 Koa 3.3.1 通过 HTTP 回环请求检查路由与 JSON，Hono 5.0.3 通过 `Gelato.serve` 接收请求。Vite 4.5.14 通过项目依赖中的 esbuild 执行 TypeScript 转换、打包和开发服务器测试，关闭了 HMR 与依赖预构建。可加 `--vite8` 单独探测 Vite 8.4.4。该版本通过 Rolldown 加载原生 `.node` 文件，目前会失败。
+框架测试从固定的 `gelato.lock` 安装真实 npm 包，将单文件程序复制到临时目录并清空 PATH。首次运行需要访问 npm registry，缓存齐全后可加 `--offline`。Express 5.3.0 和 Koa 3.3.1 通过 HTTP 回环请求检查路由与 JSON，Hono 5.0.3 通过 `Gelato.serve` 接收请求。Vite 4.5.14 通过项目依赖中的 esbuild 执行 TypeScript 转换、打包和开发服务器测试，使用默认的 HMR 和依赖预构建设置。可加 `--vite8` 单独探测 Vite 8.4.4。该版本通过 Rolldown 加载原生 `.node` 文件，目前会失败。
+
+[React 示例](tests/frameworks/react-vite) 使用 React 18.3.1、React DOM、Vite 4.5.14 和 @vitejs/plugin-react 4.3.4。可在示例目录运行 `gelato install --frozen-lockfile` 和 `gelato dev.mjs`，访问打印出的本机地址，点击计数按钮后编辑 App.jsx。这里由 Vite 监听源码并推送更新，无需额外启动 `--watch`。esbuild 来自应用的 npm 依赖。
+
+`tests/react_vite.py` 在临时项目中执行生产构建、检查预构建产物并通过 WebSocket 验证更新和重连。加 `--browser` 可进一步检查页面保留 React 组件状态。可在 Python 虚拟环境中安装浏览器测试工具。
+
+~~~sh
+python3 -m pip install playwright==1.58.0
+python3 -m playwright install chromium
+python3 tests/react_vite.py target/gelato --browser
+~~~
+
+[GitHub Actions](.github/workflows/ci.yml) 在 macOS arm64、Linux x86_64 和 Linux arm64 上构建和测试。每个平台都会检查动态库依赖，在空 PATH 下验证单文件执行并上传可执行文件与 SHA-256 校验值。macOS 还会执行 Chromium 测试。下载后解压，在同目录运行 `shasum -a 256 -c gelato.sha256` 并执行 `chmod +x gelato`。
 
 命令测试会清空 PATH，验证内联模块、脚本生命周期、参数转义、临时运行、离线缓存、工作区链接与更新。Node 接口测试涵盖 ESM 与 CommonJS 共享内置模块、标准输入输出、管道与定时器、文件、Buffer、哈希、事件、子进程、流和 HTTP 客户端及服务端。
 

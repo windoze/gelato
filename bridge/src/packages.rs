@@ -164,6 +164,9 @@ impl Packages {
             name.starts_with("./") || name.starts_with("../") || matches!(name, "." | "..");
         let direct = entry || relative || spec.is_absolute();
         let candidate = dir.join(spec);
+        if direct {
+            crate::watch::report(&candidate);
+        }
         // 本地源码仍支持 .js → .ts 替换。包的 exports 边界由 Resolver 检查。
         let file = if direct {
             if !entry
@@ -221,6 +224,7 @@ impl Packages {
             .into_os_string()
             .into_string()
             .map_err(|_| "Non-UTF-8 module path".to_owned())?;
+        crate::watch::report(Path::new(&path));
         if path.ends_with(".d.ts") || path.ends_with(".d.mts") {
             return Err(format!("Cannot execute declaration file {path}"));
         }

@@ -81,6 +81,7 @@ impl Options {
     }
 
     fn read(path: &Path, stack: &mut Vec<PathBuf>) -> Result<Self, String> {
+        crate::watch::report(path);
         let path = path
             .canonicalize()
             .map_err(|e| format!("{}: {e}", path.display()))?;
