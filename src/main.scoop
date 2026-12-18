@@ -36,6 +36,7 @@ fun main(args: Array<String>): Int {
         return 0
     }
     if (command == "--licenses") {
+        println(v8ThirdPartyNotices())
         println(includeStr("../native/THIRD_PARTY_NOTICES.txt"))
         return 0
     }

@@ -4,6 +4,7 @@ import scoop.asyncio.*
 import scoop.collections.HashMap
 import scoop.platform.memory.NativeByteBuffer
 import scoop.v8.*
+import scoop.v8.asyncio.await
 
 private const val CHUNK_SIZE = 32768L
 
@@ -104,8 +105,7 @@ class Producer(private val next: JsFunction, private val driver: EventDriver) : 
         val result = next.call(JsValue.Bool(false)).asPromise()
         try {
             driver.wake()
-            result.waitForSettlement()
-            return when (val chunk = result.result()) {
+            return when (val chunk = result.await(pump = false)) {
                 case JsValue.Null -> {
                     ended = true
                     None

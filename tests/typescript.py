@@ -246,7 +246,7 @@ class TypeScriptTests(unittest.TestCase):
         self.assertEqual(out, "<b>🍨 42</b>")
         self.assertFalse(self.cache.exists())
         notices = self.invoke("--licenses", binary=standalone)[0]
-        for name in ["oxc 0.163.0", "@oxc-project/runtime", "web-streams-polyfill", "V8"]:
+        for name in ["oxc 0.163.0", "@oxc-project/runtime", "web-streams-polyfill", "This license applies to all parts of V8"]:
             self.assertIn(name, notices)
 
     def test_example(self):

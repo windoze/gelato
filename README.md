@@ -4,40 +4,27 @@ Gelato 用 Scoop、V8 和 Oxc 运行本地 JavaScript、TypeScript、JSX、TSX �
 
 ## 构建和运行
 
-使用 Scoop 0.1.0-alpha.7、Python 3.9+ 和 Rust 1.98+（含 Cargo），把本项目和带有同步导入和导入属性校验接口的 scoop-v8 源码放在同一个父目录下。两个项目都使用本机目标，支持列表沿用 scoop-v8 的 macOS ARM64、Linux x86-64 / ARM64 glibc 和 Windows x64 MSVC UCRT。
-
-首次构建先在相邻的 scoop-v8 目录准备原生库。详细要求见该项目的 docs/build.md。已经构建过引擎时，修改 C++ 桥接层后只需重跑 build_bridge.py。
+构建需要 Scoop 0.1.0-alpha.8、Python 3.9+、Rust 1.98+（含 Cargo）和本机 C/C++ 工具链。macOS ARM64、Linux x86-64 / ARM64（glibc）和 Windows x64（MSVC UCRT）使用同一套构建流程。Scoop 从注册表获取 `scoop.v8` 和 `scoop.v8.asyncio` 0.1.2，以及当前平台的 V8 静态库。
 
 ~~~sh
-cd ../scoop-v8
-python3 scripts/build_v8.py --pinned-tools -j 4
-python3 scripts/build_bridge.py
-cd ../gelato
 python3 scripts/build_oxc.py
 scoop build . --release -o target/gelato
+scoop test . --release
 ./target/gelato examples/hello/main.js
+./target/gelato --licenses
 ~~~
 
-在 Linux x86_64 和 ARM64 上使用 glibc 和 LLVM 22，V8 依赖和构建参数见相邻项目的 `docs/build.md`。只发布 `target/gelato` 即可。系统仍需提供 glibc、libstdc++、libgcc_s、libm 和 libatomic。不同构建环境要求的系统库版本可能不同，下面的命令可核对本机构建的要求。
+在 Windows 上使用 `sco` 和 `python`，构建输出路径改为 `target/gelato.exe`。[构建脚本](scripts/build_oxc.py) 根据 `bridge/Cargo.lock` 编译 Oxc 静态库并收集第三方声明。修改 Rust 源码、依赖或内嵌辅助模块后先重跑构建脚本，再执行 `scoop build`。首次构建需要联网下载依赖。当前平台的编译和测试依赖都已缓存时，上述 Python 构建脚本和 Scoop 命令均可加 `--offline`。
+
+发布时只需分发对应平台的可执行文件，V8 和 Oxc 等组件的许可声明已嵌入其中。应用自己的脚本和资源仍由应用提供。
+
+在 Linux 上构建使用 glibc 和 LLVM 22。运行时系统需提供 glibc、libstdc++、libgcc_s、libm 和 libatomic。Scoop 事件循环依赖 io_uring，容器策略需允许 `io_uring_setup`、`io_uring_register` 和 `io_uring_enter`。可用以下命令核对构建产物的架构和系统库要求。
 
 ~~~sh
 file target/gelato
 ldd target/gelato
 readelf --version-info -W target/gelato | grep -oE 'GLIBC(XX)?_[0-9.]+' | sort -Vu
 ~~~
-
-Linux ARM64 构建 V8 时使用 Ubuntu 26.04 的 `generate-ninja` 和 `ninja-build`，执行 `python3 scripts/build_v8.py -j 4`。应用的 Scoop 事件循环依赖 io_uring，Docker 策略需要允许 `io_uring_setup`、`io_uring_register` 和 `io_uring_enter`。
-
-在 registry 尚未提供所有 ARM64 依赖时，先按相邻 scoop-base-cones 的“Linux ARM64 原生验证”生成 `$work/test-base`。使用 Python 3.11+ 和 tomli-w，在 Gelato 目录执行下面的命令。准备脚本只写入 target 下的独立工作区，使用本地验证过的源码和静态库，不修改全局包缓存。应用仍然只需分发最后的可执行文件。
-
-~~~sh
-python3 scripts/build_oxc.py
-python3 scripts/prepare_arm64.py "$work/test-base"
-scoop build target/linux-arm64/gelato --release --offline -o "$PWD/target/gelato"
-scoop test target/linux-arm64/gelato --release --offline
-~~~
-
-在 Windows 上使用 sco 和 python，构建输出路径改为 target/gelato.exe。[构建脚本](scripts/build_oxc.py) 使用 bridge/Cargo.lock 构建当前主机的 Rust 静态库并收集第三方声明。首次构建需要下载锁定的依赖。已有缓存时可以传 --offline。修改 Rust 源码、依赖或内嵌辅助模块后先重跑构建脚本，再执行 scoop build。发布时只需对应平台的 target/gelato 或 target/gelato.exe，运行 gelato --licenses 查看内嵌声明。应用自己的脚本和资源仍由应用提供。
 
 [示例入口](examples/hello/main.js) 导入 [math.js](examples/hello/math.js)，调用加法函数，再等待 100 毫秒。
 

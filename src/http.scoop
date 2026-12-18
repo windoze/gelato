@@ -10,6 +10,7 @@ import scoop.platform.io.standardError
 import scoop.platform.io.writeLine
 import scoop.url.Url
 import scoop.v8.*
+import scoop.v8.asyncio.await
 
 fun versionString(version: HttpVersion): String = when (version) {
     case Http10 -> "1.0"
@@ -216,8 +217,7 @@ class HttpServers(private val js: JsRuntime, private val driver: EventDriver) : 
                 }
             try {
                 driver.wake()
-                promise.waitForSettlement()
-                val output = promise.result().asObject()
+                val output = promise.await(pump = false).asObject()
                 try {
                     sendResponse(exchange, output)
                 } finally {
