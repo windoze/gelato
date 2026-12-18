@@ -215,25 +215,56 @@ gelato run --watch --tsconfig tsconfig.json src/main.ts argument
 
 `fs.watch` 与 `fs.promises.watch` 使用 macOS FSEvents 或 Linux inotify，支持递归目录、单文件原子替换、AbortSignal 和非持久监听。不同系统可能合并事件，同一次保存也可能触发多次通知。需要比较两次 stat 结果时可以使用 `fs.watchFile`，该接口仍按间隔轮询。
 
+## React、TypeScript 和 Vitest
+
+[示例项目](tests/frameworks/react-cli) 用 React 18.3.1、TypeScript 5.9.3、Vite 8.4.4 和 Vitest 5.1.2。将单文件 `gelato` 放入 PATH，进入项目目录即可运行。首次安装需要访问 npm，工具随项目依赖安装，无需全局安装 Node、tsc 或 Vite。
+
+~~~sh
+cd tests/frameworks/react-cli
+gelato install --frozen-lockfile
+gelato run dev
+~~~
+
+打开终端显示的地址，点击按钮后修改 `App.tsx` 中的 Scoops，检查计数是否保留。按 `q` 再回车退出 Vite，或用另一个终端在同一目录运行下列命令。
+
+~~~sh
+gelato run typecheck
+gelato run test
+gelato run test --pool=threads
+gelato run build
+gelato run preview
+~~~
+
+`build` 先执行 `tsc -b`，只有类型检查成功后才执行 `vite build`。生产文件在 `dist/`。Gelato 自身的 Oxc 转译仍只负责移除类型和转换 JSX。开发、构建和测试命令会继承显式设置的 `NODE_ENV`。通常应让它保持未设置，以便工具自行选择模式。
+
+使用 `gelato run test:watch` 监听修改，按 `q` 退出。示例通过包脚本运行 Vitest，覆盖默认的 forks 进程池和 threads 线程池、React 服务端渲染、TS 模块、模拟模块、内联快照和定时器。暂未支持 vmForks 和 vmThreads。交互终端和进程间通信在 macOS 和 Linux 上实现。
+
 ## Node.js 兼容接口
 
 支持 `node:` 前缀和裸名称。ES 模块和 CommonJS 共享同一组内置模块。通过 `node:module` 的 `builtinModules` 和 `isBuiltin` 查询已提供的入口。当前实现覆盖下表中的常见用法，不能保证所有 Node 应用都能直接运行。
 
 | 模块 | 已实现的主要能力 |
 | --- | --- |
-| module、path、url | createRequire、路径拼接与解析、URL、URLSearchParams、本地文件 URL 和路径互转 |
-| process、os、perf_hooks | 参数、环境变量快照、工作目录、标准输入输出、错误输出、退出码、进程与主机信息、hrtime 和 performance.now |
+| module、path、url | createRequire、path/posix、路径拼接与解析、URL、URLSearchParams、本地文件 URL 和路径互转 |
+| process、os、perf_hooks | memoryUsage、kill、信号、beforeExit 与 exit、参数、环境变量快照、工作目录、标准输入输出、错误输出、退出码、进程与主机信息、hrtime 和 performance.now |
 | buffer、string_decoder | Uint8Array 派生的 Buffer、UTF-8、十六进制、Base64、整数和浮点读写、跨块 UTF-8 解码 |
-| fs、fs/promises | 异步文件读写、FileHandle、位置读写、分块读写流、目录遍历、元数据、链接、watch 与 watchFile，以及对应的常用同步接口 |
+| fs、fs/promises | writeSync、statfsSync、异步文件读写、FileHandle、位置读写、分块读写流、目录遍历、元数据、链接、watch 与 watchFile，以及对应的常用同步接口 |
 | events、timers、timers/promises | EventEmitter、once、异步事件迭代、定时器和可取消的延时 Promise |
 | stream、stream/promises | Readable、Writable、Duplex、Transform、PassThrough、pipeline、finished、Web Streams 转换 |
 | http、https | createServer、request、get、HTTP/1.1 请求和响应流、upgrade 事件与原始套接字，HTTPS 服务使用 PEM 证书与私钥 |
 | crypto | SHA-1、SHA-256、SHA-384、SHA-512 摘要和 HMAC、timingSafeEqual、随机字节、UUID、getRandomValues、subtle.digest |
 | assert、assert/strict、util、util/types、querystring | 常用断言、promisify、callbackify、格式化、类型判断及查询字符串编解码 |
 | net、tls | TCP 服务与连接、双工流、半关闭、超时、TLS 客户端与服务端、PEM 证书与密钥、CA 和 ALPN |
-| child_process | spawn、exec、execFile、标准流、超时和信号，以及 spawnSync、execFileSync、execSync |
+| console、readline、vm | Console、终端按键事件、Script、createContext、runInContext、runInNewContext、runInThisContext |
+| child_process | fork、send、disconnect、spawn、exec、execFile、标准流、超时和信号，以及 spawnSync、execFileSync、execSync |
 | worker_threads、v8 | 独立线程与 V8 实例、JS / TS 入口与 eval、workerData、parentPort、postMessage、terminate、进程内 MessageChannel 和 V8 值序列化 |
-| async_hooks、dns、zlib 等 | Promise 上下文中的 AsyncLocalStorage、lookup、常用压缩接口及框架需要的部分辅助接口 |
+| async_hooks、dns、zlib 等 | AsyncLocalStorage、AsyncResource、定时器钩子、lookup、createGzip 和 createGunzip 流及常用压缩接口 |
+
+Web 全局对象包括 `Event`、`CustomEvent`、`MessageEvent` 和 `EventTarget`。监听器支持 `once`、`passive` 和用 `AbortSignal` 取消。WebSocket 和 AbortSignal 共用事件分发逻辑。
+
+`fork` 在 Gelato 进程之间使用 Unix 套接字对。支持默认 JSON 和 `serialization: "advanced"`，后者可传递循环引用、BigInt 和类型化数组。编码后单帧上限为 128 MiB。协议不能直接与 Node 子进程互通，也不支持传递句柄。`execArgv` 可在子进程中读取，任意 Node 启动参数不会自动生效。
+
+`vm.Script` 在当前 V8 实例中编译，可在独立上下文执行可信代码。它不提供安全隔离、执行超时、`breakOnSigint` 或 `SourceTextModule`。`async_hooks` 的生命周期回调覆盖显式 AsyncResource 和定时器。`syncBuiltinESMExports()` 同步 fs、timers 和 timers/promises 的内置导出。
 
 HTTP/1.1 服务端可以用 `server.on("upgrade", (request, socket, head) => …)` 接手连接。客户端在 `http.request` 或 `https.request` 中设置 Upgrade 和 Connection 请求头，通过 `request.on("upgrade", (response, socket, head) => …)` 接收 101 应答。`head` 是 HTTP 头之后已读取的原始字节，交给上层协议时只消费一次。升级后由应用负责管理套接字。使用 `Gelato.serve` 的 WebSocket 服务仍调用 `server.upgrade(request)`。
 
@@ -241,7 +272,7 @@ HTTP/1.1 服务端可以用 `server.on("upgrade", (request, socket, head) => …
 
 Worker 在独立的 Scoop 线程中执行，和主线程共用进程。消息经过 V8 序列化，支持循环引用、BigInt 和类型化数组。转移 ArrayBuffer 会分离发送端的缓冲区，接收端获得字节副本。暂不支持在线程间传递 MessagePort 或共享 SharedArrayBuffer。为兼容部分 npm 包的版本检测，`process.versions.node` 报告 `22.14.0`，真实版本使用 `process.versions.gelato` 查询。部分流、定时器、错误类型和事件顺序与 Node 有差异。完整 Web Crypto 仍未提供。
 
-脚本可访问当前用户的文件与环境变量，也可启动子进程，只应运行可信代码。`NODE_ENV` 未设置时默认为 `production`。
+脚本可访问当前用户的文件与环境变量，也可启动子进程，只应运行可信代码。直接运行脚本且未指定 `NODE_ENV` 时默认为 `production`。通过 `gelato run` 启动的包命令和 `gelato x` 保留未设置状态。
 
 ## React 服务端渲染
 
@@ -554,6 +585,7 @@ curl --http2 --cacert ./cert.pem https://127.0.0.1:3443/protocol
 ~~~sh
 # 按上面的构建步骤生成 target/gelato 后运行以下测试
 python3 tests/cli.py target/gelato -v
+python3 tests/cli_runtime.py target/gelato -v
 python3 tests/typescript.py target/gelato -v
 python3 tests/packages.py target/gelato -v
 python3 tests/install.py target/gelato -v
@@ -568,7 +600,10 @@ python3 tests/live.py target/gelato -v
 python3 tests/development.py target/gelato -v
 python3 tests/react_vite.py target/gelato
 python3 tests/react_vite.py target/gelato --vite8
+python3 tests/react_cli.py target/gelato
 ~~~
+
+`react_cli.py` 在空 PATH 下从锁文件安装，执行类型检查、增量构建、引入类型错误并修复，检查生产预览的 gzip 内容、开发依赖预构建、热更新、Vitest 两种进程或线程模式、失败后重跑、信号退出、端口释放及终端模式恢复。传入 `--browser` 还会点击真实页面并检查两次更新后计数保持不变。
 
 框架测试从固定的 `gelato.lock` 安装真实 npm 包，将单文件程序复制到临时目录并清空 PATH。首次运行需要访问 npm registry，缓存齐全后可加 `--offline`。Express 5.3.0 和 Koa 3.3.1 通过 HTTP 回环请求检查路由与 JSON，Hono 5.0.3 通过 `Gelato.serve` 接收请求。Vite 4.5.14 通过项目依赖中的 esbuild 执行 TypeScript 转换、打包和开发服务器测试，使用默认的 HMR 和依赖预构建设置。Vite 8.4.4 通过 Rolldown 加载原生扩展。
 
@@ -583,6 +618,7 @@ python3 -m pip install playwright==1.58.0
 python3 -m playwright install chromium
 python3 tests/react_vite.py target/gelato --browser
 python3 tests/react_vite.py target/gelato --browser --vite8
+python3 tests/react_cli.py target/gelato --browser
 ~~~
 
 [GitHub Actions](.github/workflows/ci.yml) 在 macOS arm64、Linux x86_64 和 Linux arm64 上构建和测试。每个平台都会检查动态库依赖，在空 PATH 下验证单文件执行并上传可执行文件与 SHA-256 校验值。macOS 还会执行 Chromium 测试。下载后解压，在同目录运行 `shasum -a 256 -c gelato.sha256` 并执行 `chmod +x gelato`。

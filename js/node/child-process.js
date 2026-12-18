@@ -1,3 +1,5 @@
+import {setupIPC} from "gelato:ipc"
+import {fileURLToPath} from "node:url"
 import {host} from "gelato:node-internal"
 import {Buffer} from "node:buffer"
 export function spawnSync(command,args=[],opts={}){
@@ -52,8 +54,9 @@ export class ChildProcess extends EventEmitter {
     }):null
     this.stdio=[this.stdin,this.stdout,this.stderr]
     try{
-      const [id,pid]=host("submit","spawn",{command,args:args.map(String),cwd:opts.cwd,env:opts.env??process.env,stdio:opts.stdio})
+      const [id,[pid,ipc]]=host("submit","spawn",{ipc:opts.ipc,command,args:args.map(String),cwd:opts.cwd,env:opts.env??process.env,stdio:opts.stdio})
       this.pid=pid
+      if(ipc!=null)setupIPC(this,ipc,opts.ipc)
       this._id=subscribe(id,(kind,data)=>{
         switch(kind){
           case "stdout":case "stderr":this[kind]?.push(data===null?null:Buffer.from(data,"base64"));break
@@ -67,7 +70,9 @@ export class ChildProcess extends EventEmitter {
           case "close":
             clearTimeout(this._timer)
             opts.signal?.removeEventListener("abort",cancel)
-            queueMicrotask(()=>this.emit("close",this.exitCode,this.signalCode))
+            // IPC and stdio are drained by different tasks. Deliver all messages before close.
+            if (this.channel) this.once("disconnect",()=>queueMicrotask(()=>this.emit("close",this.exitCode,this.signalCode)))
+            else queueMicrotask(()=>this.emit("close",this.exitCode,this.signalCode))
             break
         }
       })
@@ -79,7 +84,14 @@ export class ChildProcess extends EventEmitter {
       if(opts.signal?.aborted)queueMicrotask(cancel)
       else opts.signal?.addEventListener("abort",cancel,{once:true})
       if(opts.timeout>0)this._timer=setTimeout(()=>this.kill(opts.killSignal),opts.timeout)
-    }catch(e){queueMicrotask(()=>{this.emit("error",e);this.emit("close",-1,null)})}
+    }catch(e){queueMicrotask(()=>{
+      this.exitCode=e.errno??-1
+      this.emit("error",e)
+      this.stdin?.destroy()
+      this.stdout?.push(null)
+      this.stderr?.push(null)
+      queueMicrotask(()=>this.emit("close",this.exitCode,null))
+    })}
   }
   kill(signal="SIGTERM"){
     const number=typeof signal==="number"?signal:signals[signal]
@@ -89,6 +101,15 @@ export class ChildProcess extends EventEmitter {
   }
   ref(){ref(this._id);return this}
   unref(){ref(this._id,false);return this}
+}
+export function fork(modulePath,args=[],options={}){
+  if(!Array.isArray(args)){options=args??{};args=[]}
+  const stdio=options.stdio??(options.silent?"pipe":"inherit")
+  const ipc=options.serialization??"json"
+  const file=modulePath instanceof URL?fileURLToPath(modulePath):modulePath
+  if(typeof file!=="string"||!file)throw new TypeError("Expected a module path")
+  const env={...(options.env??process.env),GELATO_EXEC_ARGV:JSON.stringify(options.execArgv??process.execArgv)}
+  return new ChildProcess(options.execPath??process.execPath,[file,...args],{...options,stdio,ipc,env})
 }
 export function spawn(command,args=[],opts={}){
   if(!Array.isArray(args)){opts=args??{};args=[]}
@@ -139,4 +160,4 @@ for(const fn of [exec,execFile]){
     return promise
   }
 }
-export default {ChildProcess,spawn,exec,execFile,spawnSync,execFileSync,execSync}
+export default {ChildProcess,fork,spawn,exec,execFile,spawnSync,execFileSync,execSync}

@@ -159,7 +159,7 @@ impl Packages {
         let path = Path::new(id);
         let forced = if id.starts_with("gelato:vendor/") || id.ends_with(".cjs") {
             Some(true)
-        } else if id.ends_with(".js") {
+        } else if id.ends_with(".js") || path.extension().is_none() {
             self.scope(path)?
         } else if id.ends_with(".json") {
             return Ok(Analysis {

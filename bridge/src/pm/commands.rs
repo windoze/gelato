@@ -109,6 +109,40 @@ struct Runner {
     exe: PathBuf,
     links: TempDir,
 }
+// 脚本的 shell 可能还有子进程。没有终端时，调用者往往只向 gelato 发送信号，
+// 为脚本建独立进程组并转发。交互运行时保留前台进程组，让终端负责 Ctrl-C。
+#[cfg(unix)]
+fn script_status(mut command: Command) -> Result<std::process::ExitStatus> {
+    use std::{io::IsTerminal, os::unix::process::CommandExt};
+    use tokio::signal::unix::{SignalKind, signal};
+    if std::io::stdin().is_terminal() {
+        return Ok(command.status()?);
+    }
+    command.process_group(0);
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let mut interrupt = signal(SignalKind::interrupt())?;
+            let mut terminate = signal(SignalKind::terminate())?;
+            let mut hangup = signal(SignalKind::hangup())?;
+            let mut child = tokio::process::Command::from(command).spawn()?;
+            let pid = child.id().context("Missing script PID")? as i32;
+            loop {
+                let sig = tokio::select! {
+                    result=child.wait()=>return Ok(result?),
+                    _=interrupt.recv()=>libc::SIGINT,
+                    _=terminate.recv()=>libc::SIGTERM,
+                    _=hangup.recv()=>libc::SIGHUP,
+                };
+                // SAFETY: 子进程尚未回收，负 PID 表示刚创建的脚本进程组。
+                unsafe {
+                    libc::kill(-pid, sig);
+                }
+            }
+        })
+}
+
 impl Runner {
     fn new() -> Result<Self> {
         let exe = env::current_exe()?.canonicalize()?;
@@ -183,14 +217,16 @@ impl Runner {
         if let Some(existing) = env::var_os("PATH") {
             paths.extend(env::split_paths(&existing).filter(|p| !p.as_os_str().is_empty()));
         }
-        let status = command
+        command
             .current_dir(dir)
             .env("PATH", env::join_paths(paths)?)
             .env("INIT_CWD", env::current_dir()?)
             .env("npm_execpath", &self.exe)
-            .env("npm_node_execpath", &self.exe)
-            .status()
-            .context("Starting command")?;
+            .env("npm_node_execpath", &self.exe);
+        #[cfg(unix)]
+        let status = script_status(command).context("Starting command")?;
+        #[cfg(not(unix))]
+        let status = command.status().context("Starting command")?;
         #[cfg(unix)]
         if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
             return Ok(128 + signal);

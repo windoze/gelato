@@ -13,6 +13,9 @@
 #include <thread>
 
 namespace gelato {
+void memoryUsage(const v8::FunctionCallbackInfo<v8::Value>&);
+void compileScript(const v8::FunctionCallbackInfo<v8::Value>&);
+void createContext(const v8::FunctionCallbackInfo<v8::Value>&);
 struct Env;
 struct Hook {
   napi_cleanup_hook callback;

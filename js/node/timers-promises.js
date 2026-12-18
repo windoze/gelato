@@ -7,9 +7,12 @@ export function setTimeout(delay=1,value,{signal,ref=true}={}){
     signal?.addEventListener("abort",abort,{once:true})
   })
 }
-export const setImmediate=(value,options)=>setTimeout(0,value,options)
+export let setImmediate=(value,options)=>setTimeout(0,value,options)
 export async function* setInterval(delay,value,options){
   while(true) yield await setTimeout(delay,value,options)
 }
-export const scheduler={wait:(delay,opts)=>setTimeout(delay,undefined,opts),yield:()=>setImmediate()}
-export default {setTimeout,setImmediate,setInterval,scheduler}
+export let scheduler={wait:(delay,opts)=>setTimeout(delay,undefined,opts),yield:()=>setImmediate()}
+import {registerBuiltin} from "gelato:node-internal"
+const api={setTimeout,setImmediate,setInterval,scheduler}
+registerBuiltin(()=>{({setTimeout,setImmediate,setInterval,scheduler}=api)})
+export default api

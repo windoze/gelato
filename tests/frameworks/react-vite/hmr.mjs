@@ -1,7 +1,7 @@
 // Run without a browser in the platform matrix. The browser test additionally
 // verifies that Fast Refresh keeps component state across the same edit.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 const base = readFileSync(".address", "utf8")
 
 async function load(url) {
@@ -11,8 +11,10 @@ async function load(url) {
   return text
 }
 assert((await load("/")).includes("/@vite/client"))
-const main = await load("/main.jsx")
-const app = await load("/App.jsx")
+const ext = existsSync("App.tsx") ? ".tsx" : ".jsx"
+const component = "App" + ext
+const main = await load("/main" + ext)
+const app = await load("/" + component)
 assert(app.includes("Scoops"))
 assert(app.includes("import.meta.hot"))
 const deps = [...(main + app).matchAll(/["'](\/node_modules\/\.vite\/deps\/[^"']+\.js\?v=[^"']+)["']/g)]
@@ -27,11 +29,11 @@ async function update(before,after) {
     socket.onmessage = ({data})=>{
       const msg=JSON.parse(data)
       if(msg.type==="connected"){
-        const file=readFileSync("App.jsx","utf8")
+        const file=readFileSync(component,"utf8")
         assert(file.includes(before))
-        writeFileSync("App.jsx",file.replace(before,after))
+        writeFileSync(component,file.replace(before,after))
       } else if(msg.type==="update"){
-        const change=msg.updates.find(u=>u.type==="js-update"&&u.path==="/App.jsx")
+        const change=msg.updates.find(u=>u.type==="js-update"&&u.path==="/"+component)
         if(change){
           updated=change.timestamp
           socket.close()
@@ -48,7 +50,7 @@ async function update(before,after) {
       else reject(Error("Vite disconnected before sending an update"))
     }
   })
-  assert((await load("/App.jsx?t="+stamp)).includes(after))
+  assert((await load("/"+component+"?t="+stamp)).includes(after))
 }
 await update("Scoops","Gelato")
 // Chokidar coalesces changes to the same path for 50 ms. Exercise two

@@ -10,47 +10,28 @@
   }
 
   const abort = Symbol()
-  class AbortSignal {
-    #listeners = new Map()
+  class AbortSignal extends EventTarget {
     #reason
-    onabort = null
+    #handler = null
+    get onabort() { return this.#handler }
+    set onabort(fn) {
+      this.removeEventListener("abort", this.#handler)
+      this.#handler = typeof fn === "function" ? fn : null
+      this.addEventListener("abort", this.#handler)
+    }
 
     constructor(token) {
+      super()
       if (token !== abort) throw new TypeError("Illegal constructor")
     }
     get aborted() { return this.#reason !== undefined }
     get reason() { return this.#reason }
     throwIfAborted() { if (this.aborted) throw this.#reason }
 
-    addEventListener(name, listener, options = {}) {
-      if (name !== "abort" || !listener || this.aborted || options?.signal?.aborted) return
-      if (this.#listeners.has(listener)) return
-      const remove = () => this.removeEventListener(name, listener)
-      options?.signal?.addEventListener("abort", remove, { once: true })
-      this.#listeners.set(listener, () => options?.signal?.removeEventListener("abort", remove))
-    }
-    removeEventListener(name, listener) {
-      if (name !== "abort") return
-      const cleanup = this.#listeners.get(listener)
-      this.#listeners.delete(listener)
-      cleanup?.()
-    }
-
     [abort](reason = new DOMException("The operation was aborted", "AbortError")) {
       if (this.aborted) return
       this.#reason = reason
-      const event = { type: "abort", target: this, currentTarget: this }
-      const notify = listener => {
-        try {
-          if (typeof listener === "function") listener.call(this, event)
-          else listener.handleEvent(event)
-        } catch (error) { console.error(error) }
-      }
-      if (this.onabort) notify(this.onabort)
-      for (const listener of this.#listeners.keys()) {
-        this.removeEventListener("abort", listener)
-        notify(listener)
-      }
+      this.dispatchEvent(new Event("abort"))
     }
 
     static abort(reason) {

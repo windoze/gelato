@@ -100,14 +100,16 @@ impl Packages {
         require: bool,
     ) -> Result<String, String> {
         match name {
-            "gelato:node-internal" => return Ok(name.into()),
+            "gelato:node-internal" | "gelato:ipc" => return Ok(name.into()),
             "gelato:jsx" | "gelato:jsx/jsx-runtime" | "gelato:jsx/jsx-dev-runtime" => {
                 return Ok("gelato:jsx".into());
             }
             "gelato:commonjs" | "node:module" | "module" => return Ok("gelato:commonjs".into()),
             "gelato:process" | "node:process" | "process" => return Ok("gelato:process".into()),
             "gelato:url" | "node:url" | "url" => return Ok("gelato:url".into()),
-            "gelato:path" | "node:path" | "path" => return Ok("gelato:path".into()),
+            "gelato:path" | "node:path" | "path" | "node:path/posix" | "path/posix" => {
+                return Ok("gelato:path".into());
+            }
             _ => {}
         }
         // require.resolve 返回的内嵌模块规范名称可以直接再次加载。

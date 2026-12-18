@@ -90,6 +90,8 @@ pub(super) fn dispatch(op: &str, a: &Value) -> Result<Value> {
                 worker.pending.push(a[1].clone())
             }
         }
+        "workerStdout" => worker.owner.send("stdout", a[0].clone()),
+        "workerStderr" => worker.owner.send("stderr", a[0].clone()),
         "workerReply" => worker.owner.send("message", a[0].clone()),
         _ => bail!("Unknown worker operation"),
     }

@@ -4,3 +4,5 @@ Cone.lock
 .DS_Store
 __pycache__/
 node_modules/
+tests/frameworks/react-cli/dist/
+tests/frameworks/react-cli/*.tsbuildinfo

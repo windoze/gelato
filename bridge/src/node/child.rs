@@ -43,7 +43,18 @@ pub(super) fn start(task: Task, a: Value) -> Result<Value> {
         .stderr(stdio(2))
         .kill_on_drop(true);
     let _guard = POOL.enter();
+    #[cfg(unix)]
+    let sockets = a["ipc"]
+        .as_str()
+        .map(|mode| super::ipc::prepare(&mut cmd, mode))
+        .transpose()?;
     let mut child = cmd.spawn()?;
+    #[cfg(unix)]
+    let ipc = sockets
+        .map(|(parent, _)| super::ipc::connect(parent))
+        .transpose()?;
+    #[cfg(not(unix))]
+    let ipc = None::<u64>;
     let id = child.id().context("Missing child PID")?;
     let mut rx = task.channel();
     let mut input = child.stdin.take();
@@ -94,5 +105,5 @@ pub(super) fn start(task: Task, a: Value) -> Result<Value> {
         tokio::try_join!(out, err, manage)?;
         Ok(())
     });
-    Ok(json!(id))
+    Ok(json!([id, ipc]))
 }

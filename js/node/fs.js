@@ -5,8 +5,8 @@ import {EventEmitter} from "node:events"
 import {join,basename} from "node:path"
 import {Readable, Writable} from "node:stream"
 
-export const constants={F_OK:0,R_OK:4,W_OK:2,X_OK:1,COPYFILE_EXCL:1}
-export const {F_OK,R_OK,W_OK,X_OK}=constants
+export let constants={F_OK:0,R_OK:4,W_OK:2,X_OK:1,COPYFILE_EXCL:1}
+export let {F_OK,R_OK,W_OK,X_OK}=constants
 function path(value) {
   if(value instanceof URL)return fileURLToPath(value)
   if(Buffer.isBuffer(value))value=value.toString()
@@ -71,7 +71,7 @@ function stats(op,p,opts){
   try{return new Stats(host(op,path(p)),opts)}
   catch(e){if(e.code!=="ENOENT"||opts?.throwIfNoEntry!==false)throw e}
 }
-export const statSync=(p,o)=>stats("stat",p,o),lstatSync=(p,o)=>stats("lstat",p,o)
+export let statSync=(p,o)=>stats("stat",p,o),lstatSync=(p,o)=>stats("lstat",p,o)
 export function accessSync(p,flags=F_OK){host("access",path(p),flags)}
 export function existsSync(p){try{accessSync(p);return true}catch{return false}}
 export function renameSync(a,b){host("rename",path(a),path(b))}
@@ -157,7 +157,7 @@ class FileHandle {
     return {bytesWritten:await asyncFile("fdWrite",this.fd,bytes(data),position),buffer}
   }
 }
-export const promises={
+export let promises={
   constants,
   open:async(p,flags="r",m)=>new FileHandle(await asyncFile("open",path(p),flags,mode(m))),
   access:async(p,f=F_OK)=>{await asyncFile("access",path(p),f)},
@@ -229,26 +229,26 @@ function callbackAPI(fn){
   }
 }
 export function exists(p,cb){promises.access(p).then(()=>cb(true),()=>cb(false))}
-export const access=callbackAPI(promises.access)
-export const appendFile=callbackAPI(promises.appendFile)
-export const chmod=callbackAPI(promises.chmod)
-export const copyFile=callbackAPI(promises.copyFile)
-export const link=callbackAPI(promises.link)
-export const lstat=callbackAPI(promises.lstat)
-export const mkdir=callbackAPI(promises.mkdir)
-export const mkdtemp=callbackAPI(promises.mkdtemp)
-export const readdir=callbackAPI(promises.readdir)
-export const readFile=callbackAPI(promises.readFile)
-export const readlink=callbackAPI(promises.readlink)
-export const realpath=callbackAPI(promises.realpath)
-export const rename=callbackAPI(promises.rename)
-export const rm=callbackAPI(promises.rm)
-export const rmdir=callbackAPI(promises.rmdir)
-export const stat=callbackAPI(promises.stat)
-export const symlink=callbackAPI(promises.symlink)
-export const truncate=callbackAPI(promises.truncate)
-export const unlink=callbackAPI(promises.unlink)
-export const writeFile=callbackAPI(promises.writeFile)
+export let access=callbackAPI(promises.access)
+export let appendFile=callbackAPI(promises.appendFile)
+export let chmod=callbackAPI(promises.chmod)
+export let copyFile=callbackAPI(promises.copyFile)
+export let link=callbackAPI(promises.link)
+export let lstat=callbackAPI(promises.lstat)
+export let mkdir=callbackAPI(promises.mkdir)
+export let mkdtemp=callbackAPI(promises.mkdtemp)
+export let readdir=callbackAPI(promises.readdir)
+export let readFile=callbackAPI(promises.readFile)
+export let readlink=callbackAPI(promises.readlink)
+export let realpath=callbackAPI(promises.realpath)
+export let rename=callbackAPI(promises.rename)
+export let rm=callbackAPI(promises.rm)
+export let rmdir=callbackAPI(promises.rmdir)
+export let stat=callbackAPI(promises.stat)
+export let symlink=callbackAPI(promises.symlink)
+export let truncate=callbackAPI(promises.truncate)
+export let unlink=callbackAPI(promises.unlink)
+export let writeFile=callbackAPI(promises.writeFile)
 realpath.native=realpath
 export function openSync(p,flags="r",m){return host("open",path(p),flags,mode(m))}
 export function closeSync(fd){host("fdClose",fd)}
@@ -262,10 +262,33 @@ export function readSync(fd,b,offset=0,size=b.byteLength-offset,pos=null){
   new Uint8Array(b.buffer,b.byteOffset,b.byteLength).set(chunk,offset)
   return chunk.length
 }
+export function writeSync(fd,data,offset,length,position){
+  let bytes
+  if(typeof data==="string"){
+    position=offset
+    bytes=Buffer.from(data,length??"utf8")
+  } else {
+    if(!ArrayBuffer.isView(data))throw new TypeError("Expected a string or ArrayBuffer view")
+    if(typeof offset==="object"&&offset!==null)({offset,length,position}=offset)
+    offset??=0
+    length??=data.byteLength-offset
+    if(!Number.isInteger(offset)||!Number.isInteger(length)||offset<0||length<0||offset+length>data.byteLength)
+      throw new RangeError("Invalid write range")
+    bytes=Buffer.from(data.buffer,data.byteOffset+offset,length)
+  }
+  if(position!=null&&(!Number.isSafeInteger(position)||position<0))throw new RangeError("Invalid position")
+  if(fd===1||fd===2){host(fd===1?"stdout":"stderr",bytes.toString("base64"));return bytes.length}
+  return host("fdWrite",fd,bytes.toString("base64"),position)
+}
+export function statfsSync(file,opts){
+  const info=host("statfs",path(file))
+  if(opts?.bigint)for(const key of Object.keys(info))info[key]=BigInt(info[key])
+  return info
+}
 export function fstatSync(fd,opts){return new Stats(host("fdStat",fd),opts)}
-export const open=callbackAPI(async(...args)=>(await promises.open(...args)).fd)
-export const close=callbackAPI(async fd=>{await asyncFile("fdClose",fd)})
-export const fstat=callbackAPI(async(fd,o)=>new Stats(await asyncFile("fdStat",fd),o))
+export let open=callbackAPI(async(...args)=>(await promises.open(...args)).fd)
+export let close=callbackAPI(async fd=>{await asyncFile("fdClose",fd)})
+export let fstat=callbackAPI(async(fd,o)=>new Stats(await asyncFile("fdStat",fd),o))
 export function read(fd,...args){
   const cb=args.pop()
   new FileHandle(fd).read(...args).then(({bytesRead,buffer})=>cb(null,bytesRead,buffer),cb)
@@ -394,8 +417,8 @@ promises.watch=function(file,opts={}) {
   }
 }
 
-export default {watch,watchFile,unwatchFile,
-  open,openSync,close,closeSync,read,readSync,fstat,fstatSync,write,
+const api={watch,watchFile,unwatchFile,
+  open,openSync,close,closeSync,read,readSync,fstat,fstatSync,write,writeSync,statfsSync,
   constants,F_OK,R_OK,W_OK,X_OK,Dirent,Stats,promises,existsSync,exists,createReadStream,createWriteStream,
   access,accessSync,
   appendFile,appendFileSync,
@@ -418,3 +441,29 @@ export default {watch,watchFile,unwatchFile,
   unlink,unlinkSync,
   writeFile,writeFileSync
 }
+import {registerBuiltin} from "gelato:node-internal"
+registerBuiltin(()=>{({watch,watchFile,unwatchFile,
+  open,openSync,close,closeSync,read,readSync,fstat,fstatSync,write,writeSync,statfsSync,
+  constants,F_OK,R_OK,W_OK,X_OK,Dirent,Stats,promises,existsSync,exists,createReadStream,createWriteStream,
+  access,accessSync,
+  appendFile,appendFileSync,
+  chmod,chmodSync,
+  copyFile,copyFileSync,
+  link,linkSync,
+  lstat,lstatSync,
+  mkdir,mkdirSync,
+  mkdtemp,mkdtempSync,
+  readdir,readdirSync,
+  readFile,readFileSync,
+  readlink,readlinkSync,
+  realpath,realpathSync,
+  rename,renameSync,
+  rm,rmSync,
+  rmdir,rmdirSync,
+  stat,statSync,
+  symlink,symlinkSync,
+  truncate,truncateSync,
+  unlink,unlinkSync,
+  writeFile,writeFileSync
+}=api)})
+export default api

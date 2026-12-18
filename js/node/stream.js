@@ -112,10 +112,43 @@ export class Readable extends Stream {
   resume(){this._flowing=true;this._schedule();return this}
   isPaused(){return !this._flowing}
   pipe(dest,opts={}){
-    this.on("data",chunk=>{if(!dest.write(chunk)){this.pause();dest.once("drain",()=>this.resume())}})
-    if(opts.end!==false && dest!==process.stdout && dest!==process.stderr)this.once("end",()=>dest.end())
+    this._pipes??=new Set()
+    const ready=()=>{
+      if(!item.blocked)return
+      item.blocked=false
+      if(![...this._pipes].some(p=>p.blocked))this.resume()
+    }
+    const data=chunk=>{
+      if(dest.write(chunk)===false){item.blocked=true;this.pause()}
+    }
+    const end=()=>{
+      if(opts.end!==false && dest!==process.stdout && dest!==process.stderr)dest.end()
+      unlink()
+    }
+    const unlink=()=>{
+      if(!this._pipes.delete(item))return
+      ready()
+      this.off("data",data).off("end",end).off("close",unlink)
+      dest.off?.("drain",ready)
+      dest.off?.("close",unlink)
+      dest.off?.("finish",unlink)
+      dest.emit?.("unpipe",this)
+    }
+    const item={dest,unlink,blocked:false}
+    dest.on?.("drain",ready)
+    this._pipes.add(item)
+    this.on("data",data).once("end",end).once("close",unlink)
+    dest.once?.("close",unlink)
+    dest.once?.("finish",unlink)
     dest.emit?.("pipe",this)
     return dest
+  }
+  unpipe(dest){
+    for(const item of this._pipes??[]){
+      if(!dest||item.dest===dest)item.unlink()
+    }
+    if(!this.listenerCount("data"))this.pause()
+    return this
   }
   async *[Symbol.asyncIterator](){
     let error

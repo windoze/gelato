@@ -54,7 +54,10 @@
   const error = output(true)
   Object.assign(console, { log, info: log, debug: log, warn: error, error })
 
+  let timerResource
+  globalThis.__gelatoTimers = create => { timerResource = create }
   class Timeout {
+    #resource
     #id
     #referenced = true
     #active = true
@@ -67,13 +70,18 @@
       this.#tick = () => {
         if (!repeat) this.#active = false
         const prior = this.#id
-        fn.apply(this, args)
+        const resource=this.#resource
+        if (resource) {
+          try { resource.runInAsyncScope(fn, this, ...args) }
+          finally { if (!repeat) resource.emitDestroy() }
+        } else fn.apply(this, args)
         if (repeat && this.#active && prior === this.#id) this.refresh()
       }
       this.refresh()
     }
     refresh() {
       if (this.#id) cancel(this.#id)
+      if (!this.#id || !this.#active) this.#resource = timerResource?.()
       this.#active = true
       this.#id = start(this.#tick, this.#delay)
       if (!this.#referenced) reference(this.#id, false)
@@ -82,7 +90,7 @@
     hasRef() { return this.#referenced }
     ref() { reference(this.#id, true); this.#referenced = true; return this }
     unref() { reference(this.#id, false); this.#referenced = false; return this }
-    close() { this.#active = false; cancel(this.#id); return this }
+    close() { this.#active = false; cancel(this.#id); this.#resource?.emitDestroy(); return this }
     [Symbol.toPrimitive]() { return this.#id }
     [Symbol.dispose]() { this.close() }
   }

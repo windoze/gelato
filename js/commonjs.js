@@ -97,6 +97,8 @@ export function load(url, parent = null) {
 
 export const builtinModules = Object.freeze(system.modules)
 export const isBuiltin = name => typeof name === "string" && builtinModules.includes(name.replace(/^node:/,""))
-export const Module = { createRequire, builtinModules, isBuiltin }
+import {syncBuiltinESMExports} from "gelato:node-internal"
+export {syncBuiltinESMExports}
+export const Module = { createRequire, builtinModules, isBuiltin, syncBuiltinESMExports }
 process.getBuiltinModule = name => isBuiltin(name) ? load(resolveFrom(entry, name)) : undefined
 export default Module

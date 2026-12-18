@@ -71,6 +71,7 @@ class EventDriver(
     // Reserve id 0 for a V8 foreground poll, only while V8 has work in flight.
     suspend fun drive(js: JsRuntime, entry: JsPromise) {
         var delay = 1L
+        var notified = false
         while (true) {
             if (control?.stopped?.load() == Some(true)) return
             if (hasAddons()) addons.call().close()
@@ -93,8 +94,19 @@ class EventDriver(
                             throw IllegalStateException(Some("Pending module with no active tasks"))
                     }
                 }
+                if (!notified) {
+                    notified = true
+                    js.eval("process.emit('beforeExit', Number(process.exitCode ?? 0))").close()
+                    continue
+                }
+                js
+                    .eval(
+                        "process._exiting = true; process.emit('exit', Number(process.exitCode ?? 0))"
+                    )
+                    .close()
                 return
             }
+            notified = false
             val poll = if (background || hasAddons() || control?.stopped?.load() != None)
                 Some(notifyAfter(0, delay))
             else
@@ -134,6 +146,11 @@ class EventDriver(
 private fun checkRejections(js: JsRuntime) {
     val reason = js.takeUnhandledRejection() ?: return
     try {
+        val handled = js
+            .eval("reason => process.emit('unhandledRejection', reason)")
+            .asFunction()
+            .use { callback -> callback.call(reason).asBoolean() }
+        if (handled) return
         val message = js.toJsString(reason)
         throw IllegalStateException(Some("Unhandled rejection: " + message))
     } finally {

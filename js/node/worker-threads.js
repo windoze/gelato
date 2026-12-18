@@ -1,6 +1,7 @@
 import {host,system,subscribe,ref,release} from "gelato:node-internal"
 import {EventEmitter} from "node:events"
 import {serialize,deserialize} from "node:v8"
+import {Readable} from "node:stream"
 import {Buffer} from "node:buffer"
 import {fileURLToPath} from "node:url"
 import path from "node:path"
@@ -94,14 +95,21 @@ export class Worker extends EventEmitter {
   constructor(file,opts={}){
     super()
     const entry=opts.eval?String(file):path.resolve(file instanceof URL?fileURLToPath(file):file)
-    const id=host("workerNew",{data:pack(opts.workerData,opts.transferList),argv:opts.argv?.map(String)})
+    this.stdout=new Readable()
+    this.stderr=new Readable()
+    if(!opts.stdout)this.stdout.pipe(process.stdout,{end:false})
+    if(!opts.stderr)this.stderr.pipe(process.stderr,{end:false})
+    const id=host("workerNew",{stdout:true,stderr:true,env:opts.env??process.env,execArgv:opts.execArgv??process.execArgv,data:pack(opts.workerData,opts.transferList),argv:opts.argv?.map(String)})
     this.threadId=id
     this._exit=new Promise(resolve=>{this._resolve=resolve})
     subscribe(id,(kind,data)=>{
-      if(kind==="message")this.emit("message",unpack(data))
+      if(kind==="stdout"||kind==="stderr")this[kind].push(Buffer.from(data,"base64"))
+      else if(kind==="message")this.emit("message",unpack(data))
       else if(kind==="online")this.emit("online")
       else if(kind==="workerError")this.emit("error",new Error(data))
       else if(kind==="exit"){
+        this.stdout.push(null)
+        this.stderr.push(null)
         release(id)
         stop(id,true)
         this.threadId=-1

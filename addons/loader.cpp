@@ -106,6 +106,9 @@ extern "C" int gelato_addons_install() {
   v8::HandleScope handles(i);
   auto ctx = i->GetCurrentContext();
   for (auto [name, fn] : {std::pair{"__gelatoNativeLoad", &load},
+                          std::pair{"__gelatoMemoryUsage", &memoryUsage},
+                          std::pair{"__gelatoCompileScript", &compileScript},
+                          std::pair{"__gelatoCreateContext", &createContext},
                           std::pair{"__gelatoNativePump", &pump}}) {
     auto key = v8::String::NewFromUtf8(i, name).ToLocalChecked();
     ctx->Global()->Set(ctx, key, v8::Function::New(ctx, fn).ToLocalChecked()).Check();

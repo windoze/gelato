@@ -11,6 +11,9 @@ export function host(op, ...args) {
   return value
 }
 export const system = host("system")
+const updates = new Set()
+export function registerBuiltin(update) { updates.add(update) }
+export function syncBuiltinESMExports(){ for (const update of updates) update() }
 
 // 每个 isolate 只保留一条定时唤醒。无引用任务不会单独阻止退出。
 const active = new Map()

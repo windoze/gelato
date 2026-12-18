@@ -14,9 +14,14 @@ use std::{
 };
 
 mod child;
+mod compression;
 mod head;
+#[cfg(unix)]
+mod ipc;
 mod jobs;
 mod network;
+#[cfg(unix)]
+mod unix;
 pub(crate) mod watch;
 mod web_url;
 mod worker;
@@ -31,11 +36,11 @@ macro_rules! builtin_modules {
                 _=>None
             }
         }
-        const MODULES:&[&str]=&["module","process","path","url",$($name),+];
+        const MODULES:&[&str]=&["module","process","path","path/posix","url",$($name),+];
     }
 }
 builtin_modules! {
-   "tty"=>"tty","async_hooks"=>"async-hooks","zlib"=>"zlib","readline"=>"readline","dns"=>"dns","constants"=>"constants","diagnostics_channel"=>"diagnostics-channel",
+   "console"=>"console","vm"=>"vm","tty"=>"tty","async_hooks"=>"async-hooks","zlib"=>"zlib","readline"=>"readline","dns"=>"dns","constants"=>"constants","diagnostics_channel"=>"diagnostics-channel",
     "worker_threads"=>"worker-threads","v8"=>"v8","net"=>"net","tls"=>"tls","assert"=>"assert","assert/strict"=>"strict","buffer"=>"buffer","events"=>"events",
     "fs"=>"fs","fs/promises"=>"fs-promises","os"=>"os","util"=>"util","util/types"=>"types",
     "crypto"=>"crypto","timers"=>"timers","timers/promises"=>"timers-promises","querystring"=>"querystring",
@@ -71,6 +76,10 @@ fn system() -> Value {
                 info[key] = json!(std::ffi::CStr::from_ptr(field.as_ptr()).to_string_lossy());
             }
         }
+        info["signals"] = json!({"SIGHUP":libc::SIGHUP,"SIGINT":libc::SIGINT,"SIGQUIT":libc::SIGQUIT,
+            "SIGTERM":libc::SIGTERM,"SIGKILL":libc::SIGKILL,"SIGABRT":libc::SIGABRT,
+            "SIGUSR1":libc::SIGUSR1,"SIGUSR2":libc::SIGUSR2,"SIGWINCH":libc::SIGWINCH,
+            "SIGPIPE":libc::SIGPIPE,"SIGSTOP":libc::SIGSTOP,"SIGCONT":libc::SIGCONT});
         info["ppid"] = json!(libc::getppid());
         info["uid"] = json!(libc::getuid());
         info["gid"] = json!(libc::getgid());
@@ -208,6 +217,8 @@ fn dispatch(op: &str, a: &Value) -> Result<Value> {
                 .collect::<Vec<_>>();
             return Ok(Value::Array(rows));
         }
+        "codecOpen" => return compression::open(s(0)?, a[1].as_i64().unwrap_or(-1)),
+        "codecUpdate" => return compression::update(a),
         "gzip" | "gunzip" | "deflate" | "inflate" => {
             use flate2::{Compression, read::*};
             let src = B64.decode(s(0)?)?;
@@ -222,7 +233,31 @@ fn dispatch(op: &str, a: &Value) -> Result<Value> {
             };
             return Ok(json!(B64.encode(out)));
         }
-        "open" | "fdRead" | "fdClose" | "fdStat" => return jobs::sync_file(op, a),
+        #[cfg(unix)]
+        "rawMode" if worker::options().is_null() => unix::raw_mode(a[0] == true)?,
+        #[cfg(unix)]
+        "window" => return Ok(unix::window(a[0].as_i64().unwrap_or(1) as i32)),
+        #[cfg(unix)]
+        "statfs" => return unix::statfs(s(0)?),
+        #[cfg(unix)]
+        "kill" => {
+            let pid = i32::try_from(a[0].as_i64().context("Missing pid")?)?;
+            let sig = i32::try_from(a[1].as_i64().context("Missing signal")?)?;
+            // SAFETY: kill 只接受两个整数，失败由 errno 说明原因。
+            if unsafe { libc::kill(pid, sig) } < 0 {
+                return Err(io::Error::last_os_error().into());
+            }
+            return Ok(json!(true));
+        }
+        #[cfg(unix)]
+        "signal" if worker::options().is_null() => {
+            unix::listen(a[0].as_i64().unwrap_or(-1) as i32, a[1] == true)?
+        }
+        #[cfg(unix)]
+        "signals" => return Ok(json!(unix::take_signals())),
+        #[cfg(unix)]
+        "ipc" => return ipc::inherit(),
+        "open" | "fdWrite" | "fdRead" | "fdClose" | "fdStat" => return jobs::sync_file(op, a),
         "system" => return Ok(system()),
         "submit" => return jobs::submit(a),
         op if op.starts_with("worker") => return worker::dispatch(op, a),
@@ -401,6 +436,10 @@ pub fn invoke(op: &str, args: &str) -> Result<String, String> {
 fn error_info(error: &anyhow::Error) -> Value {
     let io = error.downcast_ref::<io::Error>();
     let code = match io.map(io::Error::kind) {
+        #[cfg(unix)]
+        _ if io.and_then(io::Error::raw_os_error) == Some(libc::ESRCH) => "ESRCH",
+        #[cfg(unix)]
+        _ if io.and_then(io::Error::raw_os_error) == Some(libc::EPERM) => "EPERM",
         Some(io::ErrorKind::NotFound) => "ENOENT",
         Some(io::ErrorKind::PermissionDenied) => "EACCES",
         Some(io::ErrorKind::AlreadyExists) => "EEXIST",

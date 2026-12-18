@@ -20,8 +20,7 @@
     return url.href.replace(/^http/, "ws")
   }
 
-  class WebSocket {
-    #listeners = new Map()
+  class WebSocket extends EventTarget {
     #state = 0
     #protocol = ""
     #id
@@ -30,6 +29,7 @@
     #server
 
     constructor(input, protocols = []) {
+      super()
       if (input === internal) {
         this.#server = protocols
         this.binaryType = "uint8array"
@@ -71,13 +71,6 @@
       sendFrame(this.#id, reason, code)
     }
 
-    addEventListener(name, fn, options) {
-      if (typeof fn !== "function") return
-      if (!this.#listeners.has(name)) this.#listeners.set(name, new Map())
-      this.#listeners.get(name).set(fn, !!options?.once)
-    }
-    removeEventListener(name, fn) { this.#listeners.get(name)?.delete(fn) }
-
     #error = error => {
       console.error(error)
       if (this.#server && this.#state === WebSocket.OPEN) this.close(1011, "Handler failed")
@@ -94,14 +87,15 @@
 
     #dispatch = (id, type, value, reason) => {
       this.#id = id
-      const event = { type, target: this, currentTarget: this }
+      let event = new Event(type)
       const args = []
       if (type === "open") {
         this.#protocol = value
         if (this.#state === WebSocket.CLOSING) return
         this.#state = WebSocket.OPEN
       } else if (type === "message") {
-        event.data = typeof value === "string" || this.binaryType === "uint8array" ? value : value.buffer
+        const data = typeof value === "string" || this.binaryType === "uint8array" ? value : value.buffer
+        event = new MessageEvent(type, {data})
         args.push(event.data)
       } else if (type === "close") {
         this.#state = WebSocket.CLOSED
@@ -115,17 +109,25 @@
         if (--this.#pending > 0 || !this.#server) return
       }
       this.#call(this.#server?.hooks[type], this, ...args)
-      this.#call(this["on" + type], event)
-      for (const [fn, once] of this.#listeners.get(type) ?? []) {
-        if (once) this.removeEventListener(type, fn)
-        this.#call(fn, event)
-      }
+      this.dispatchEvent(event)
     }
 
     static accept(request, hooks, data) {
       const socket = new WebSocket(internal, { url: request.url, hooks, data })
       return socket.#dispatch
     }
+  }
+
+  for (const type of ["open", "message", "close", "error", "drain"]) {
+    const handler = Symbol(type)
+    Object.defineProperty(WebSocket.prototype, "on" + type, {
+      get() { return this[handler] ?? null },
+      set(fn) {
+        this.removeEventListener(type, this[handler])
+        this[handler] = typeof fn === "function" ? fn : null
+        this.addEventListener(type, this[handler])
+      }
+    })
   }
 
   for (const [key, value] of Object.entries({ CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 })) {

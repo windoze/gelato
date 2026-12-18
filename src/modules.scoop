@@ -85,6 +85,7 @@ private fun loadModule(compiler: Transpiler, url: String): String {
     if (url == "gelato:url") return includeStr("../js/url.js")
     if (url == "gelato:path") return includeStr("../js/path.js")
     if (url == "gelato:process") return includeStr("../js/node/process.js")
+    if (url == "gelato:ipc") return includeStr("../js/node/ipc.js")
     if (url == "gelato:node-internal") return includeStr("../js/node/internal.js")
     if (url.startsWith("gelato:node/")) return compiler.builtin(url)
     if (url.startsWith("gelato:oxc/")) return compiler.helper(url)

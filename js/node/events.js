@@ -37,8 +37,8 @@ export class EventEmitter {
   }
   removeListener(type,fn){ return this.off(type,fn) }
   removeAllListeners(type){
-    if (arguments.length) listenersFor(this).delete(type)
-    else listenersFor(this).clear()
+    const names=arguments.length?[type]:this.eventNames().filter(n=>n!=="removeListener").concat("removeListener")
+    for(const name of names)for(const listener of this.rawListeners(name).reverse())this.off(name,listener)
     return this
   }
   emit(type,...args) {
@@ -58,7 +58,13 @@ export const listenerCount = (emitter,type)=>emitter.listenerCount(type)
 export const getEventListeners = (emitter,type)=>emitter.listeners(type)
 export function once(emitter,type,{signal}={}){
   return new Promise((resolve,reject)=>{
+    const target=typeof emitter.addEventListener==="function"&&typeof emitter.once!=="function"
     const cleanup=()=>{
+      if(target){
+        emitter.removeEventListener(type,success)
+        signal?.removeEventListener("abort",abort)
+        return
+      }
       emitter.off(type,success)
       emitter.off("error",failure)
       signal?.removeEventListener("abort",abort)
@@ -67,8 +73,11 @@ export function once(emitter,type,{signal}={}){
     const failure=error=>{cleanup();reject(error)}
     const abort=()=>failure(signal.reason)
     if (signal?.aborted) return abort()
-    emitter.once(type,success)
-    if (type!=="error") emitter.once("error",failure)
+    if(target)emitter.addEventListener(type,success,{once:true})
+    else {
+      emitter.once(type,success)
+      if (type!=="error") emitter.once("error",failure)
+    }
     signal?.addEventListener("abort",abort,{once:true})
   })
 }
