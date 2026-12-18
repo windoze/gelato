@@ -32,7 +32,7 @@ def main():
         if args.offline:
             install.append("--offline")
         for name in ["vite"] if args.vite8 else ["express", "koa", "hono", "vite4"]:
-            app = shutil.copytree(ROOT / name, Path(temp) / name)
+            app = shutil.copytree(ROOT / name, Path(temp) / name, ignore=shutil.ignore_patterns("node_modules"))
             subprocess.run(install, cwd=app, env=env, timeout=240, check=True)
             result = subprocess.run(
                 [binary, "app.mjs"],

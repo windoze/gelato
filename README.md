@@ -4,17 +4,20 @@ Gelato 用 Scoop、V8 和 Oxc 运行本地 JavaScript、TypeScript、JSX、TSX �
 
 ## 构建和运行
 
-构建需要 Scoop 0.1.0-alpha.8、Python 3.9+、Rust 1.98+（含 Cargo）和本机 C/C++ 工具链。macOS ARM64、Linux x86-64 / ARM64（glibc）和 Windows x64（MSVC UCRT）使用同一套构建流程。Scoop 从注册表获取 `scoop.v8` 和 `scoop.v8.asyncio` 0.1.2，以及当前平台的 V8 静态库。
+构建需要 Scoop 0.1.0-alpha.8、Python 3.9+、Rust 1.98+（含 Cargo）和本机 C/C++ 工具链。macOS 和 Linux 还需 CMake、curl，Linux 使用 clang++-22。macOS ARM64、Linux x86-64 / ARM64（glibc）和 Windows x64（MSVC UCRT）使用同一套构建流程。Scoop 从注册表获取 `scoop.v8` 和 `scoop.v8.asyncio` 0.1.2，以及当前平台的 V8 静态库。
 
 ~~~sh
 python3 scripts/build_oxc.py
-scoop build . --release -o target/gelato
-scoop test . --release
+# 以下命令使用 Bash。Linux 通过 C++ 链接驱动导出原生扩展所需的符号。
+link=()
+if [[ $(uname -s) == Linux ]]; then link=(--cxx "$PWD/scripts/gelato-cxx"); fi
+scoop build . --release "${link[@]}" -o target/gelato
+scoop test . --release "${link[@]}"
 ./target/gelato examples/hello/main.js
 ./target/gelato --licenses
 ~~~
 
-在 Windows 上使用 `sco` 和 `python`，构建输出路径改为 `target/gelato.exe`。[构建脚本](scripts/build_oxc.py) 根据 `bridge/Cargo.lock` 编译 Oxc 静态库并收集第三方声明。修改 Rust 源码、依赖或内嵌辅助模块后先重跑构建脚本，再执行 `scoop build`。首次构建需要联网下载依赖。当前平台的编译和测试依赖都已缓存时，上述 Python 构建脚本和 Scoop 命令均可加 `--offline`。
+在 Windows 上使用 `sco` 和 `python`，构建输出路径改为 `target/gelato.exe`。[构建脚本](scripts/build_oxc.py) 根据 `bridge/Cargo.lock` 编译 Oxc 静态库并收集第三方声明。修改 Rust 源码、原生扩展桥、依赖或内嵌辅助模块后先重跑构建脚本，再执行 `scoop build`。首次构建需要联网下载依赖。当前平台的编译和测试依赖都已缓存时，上述 Python 构建脚本和 Scoop 命令均可加 `--offline`。
 
 发布时只需分发对应平台的可执行文件，V8 和 Oxc 等组件的许可声明已嵌入其中。应用自己的脚本和资源仍由应用提供。
 
@@ -188,6 +191,19 @@ console.log(require.resolve("clsx"))
 - 从 ES 模块导入 CommonJS 时，默认导出是 `module.exports`，可静态识别的属性和转导出提供命名导出快照。动态生成的键或运行中更新的属性请通过默认导出访问。`import data from "./data.json" with { type: "json" }` 与 `require("./data.json")` 共享同一对象，也允许省略 JSON 导入属性。
 - 在 JS、TS 和 JSX 的 ES 模块中，未被局部声明覆盖的 `require` 自动绑定到当前文件，也可以显式使用 `createRequire(import.meta.url)`。同步加载 ES 模块返回命名空间，若模块显式导出 `"module.exports"` 则返回该值。依赖图包含顶层 `await` 时，`require` 会在执行前抛出 `ERR_REQUIRE_ASYNC_MODULE`，请改用 `await import(...)`。
 
+## Node-API 与原生 npm 包
+
+macOS ARM64 和 Linux glibc 的 x86-64、ARM64 版本可加载针对当前系统和架构预编译的 Node-API 扩展，支持到版本 10。用包的普通入口即可让它选择合适的二进制。也可直接使用 `require("./addon.node")`、ES 模块默认导入或 `process.dlopen(module, absolutePath)`。CommonJS 和默认导入共享模块缓存，Worker 各有独立的 V8 环境。动态库保持加载到进程结束。
+
+~~~sh
+gelato add @napi-rs/canvas
+gelato -e 'const {createCanvas} = require("@napi-rs/canvas"); console.log((await createCanvas(32, 32).encode("png")).length)'
+~~~
+
+Gelato 的单文件包含 Node-API 桥和静态 libuv 1.51.0。用户项目中的 `.node` 及其系统依赖仍需随项目提供。扩展拥有宿主进程的权限，只能加载可信的包。暂不支持依赖 Node 私有 C++ ABI、NAN、直接链接 Node 的 V8 接口或必须执行安装脚本才能生成的扩展。Windows 保留 JS 运行时，尚未接入原生扩展加载器。
+
+[桥接构建脚本](scripts/build_addons.py) 校验上游 V8 14.6.202.34 和 libuv 源码的 SHA-256，复用 `scoop.v8` 链入的 V8。可将 `SCOOP_V8_SDK` 指向同一版本和目标的 scoop-v8 SDK 目录，构建时会核对头文件版本和 ABI 宏。Linux 构建时使用上面的 `--cxx` 参数，以便从 ELF 动态符号表解析扩展调用。
+
 ## 开发时自动重启
 
 ~~~sh
@@ -223,7 +239,7 @@ HTTP/1.1 服务端可以用 `server.on("upgrade", (request, socket, head) => …
 
 异步文件操作交给阻塞线程池，TCP、TLS 和异步子进程接入静态链接的 Tokio。每个 V8 实例通过独立队列接收完成通知，有活动任务时按 1 到 8 毫秒间隔取回结果。HTTP 客户端发送前会缓冲请求正文。TLS 客户端始终验证证书，测试自签名服务时请传入 `ca`。暂不支持通过 `rejectUnauthorized: false` 跳过验证、双向认证和 Unix 域套接字。
 
-Worker 在独立的 Scoop 线程中执行，和主线程共用进程。消息经过 V8 序列化，支持循环引用、BigInt 和类型化数组。转移 ArrayBuffer 会分离发送端的缓冲区，接收端获得字节副本。暂不支持在线程间传递 MessagePort 或共享 SharedArrayBuffer。为兼容部分 npm 包的版本检测，`process.versions.node` 报告 `22.14.0`，真实版本使用 `process.versions.gelato` 查询。部分流、定时器、错误类型和事件顺序与 Node 有差异。原生 Node 扩展和完整 Web Crypto 仍未提供。
+Worker 在独立的 Scoop 线程中执行，和主线程共用进程。消息经过 V8 序列化，支持循环引用、BigInt 和类型化数组。转移 ArrayBuffer 会分离发送端的缓冲区，接收端获得字节副本。暂不支持在线程间传递 MessagePort 或共享 SharedArrayBuffer。为兼容部分 npm 包的版本检测，`process.versions.node` 报告 `22.14.0`，真实版本使用 `process.versions.gelato` 查询。部分流、定时器、错误类型和事件顺序与 Node 有差异。完整 Web Crypto 仍未提供。
 
 脚本可访问当前用户的文件与环境变量，也可启动子进程，只应运行可信代码。`NODE_ENV` 未设置时默认为 `production`。
 
@@ -536,8 +552,7 @@ curl --http2 --cacert ./cert.pem https://127.0.0.1:3443/protocol
 ## 测试
 
 ~~~sh
-scoop test . --release
-scoop build . --release -o target/gelato
+# 按上面的构建步骤生成 target/gelato 后运行以下测试
 python3 tests/cli.py target/gelato -v
 python3 tests/typescript.py target/gelato -v
 python3 tests/packages.py target/gelato -v
@@ -546,22 +561,28 @@ python3 tests/commands.py target/gelato -v
 python3 tests/node.py target/gelato -v
 python3 tests/async_node.py target/gelato -v
 python3 tests/frameworks.py target/gelato
+python3 tests/frameworks.py target/gelato --vite8
+python3 tests/native_addons.py target/gelato
 python3 tests/http_runtime.py target/gelato -v
 python3 tests/live.py target/gelato -v
 python3 tests/development.py target/gelato -v
 python3 tests/react_vite.py target/gelato
+python3 tests/react_vite.py target/gelato --vite8
 ~~~
 
-框架测试从固定的 `gelato.lock` 安装真实 npm 包，将单文件程序复制到临时目录并清空 PATH。首次运行需要访问 npm registry，缓存齐全后可加 `--offline`。Express 5.3.0 和 Koa 3.3.1 通过 HTTP 回环请求检查路由与 JSON，Hono 5.0.3 通过 `Gelato.serve` 接收请求。Vite 4.5.14 通过项目依赖中的 esbuild 执行 TypeScript 转换、打包和开发服务器测试，使用默认的 HMR 和依赖预构建设置。可加 `--vite8` 单独探测 Vite 8.4.4。该版本通过 Rolldown 加载原生 `.node` 文件，目前会失败。
+框架测试从固定的 `gelato.lock` 安装真实 npm 包，将单文件程序复制到临时目录并清空 PATH。首次运行需要访问 npm registry，缓存齐全后可加 `--offline`。Express 5.3.0 和 Koa 3.3.1 通过 HTTP 回环请求检查路由与 JSON，Hono 5.0.3 通过 `Gelato.serve` 接收请求。Vite 4.5.14 通过项目依赖中的 esbuild 执行 TypeScript 转换、打包和开发服务器测试，使用默认的 HMR 和依赖预构建设置。Vite 8.4.4 通过 Rolldown 加载原生扩展。
+
+`tests/native_addons.py` 编译独立 C 扩展，检查真实 libuv 定时器、跨线程回调、Worker、清理钩子和无效 ABI。再用锁定的 @napi-rs/canvas 编码 PNG、@swc/core 转换 TypeScript、@node-rs/argon2 计算哈希、Lightning CSS 压缩样式，以及 Rolldown 运行异步插件并生成代码。
 
 [React 示例](tests/frameworks/react-vite) 使用 React 18.3.1、React DOM、Vite 4.5.14 和 @vitejs/plugin-react 4.3.4。可在示例目录运行 `gelato install --frozen-lockfile` 和 `gelato dev.mjs`，访问打印出的本机地址，点击计数按钮后编辑 App.jsx。这里由 Vite 监听源码并推送更新，无需额外启动 `--watch`。esbuild 来自应用的 npm 依赖。
 
-`tests/react_vite.py` 在临时项目中执行生产构建、检查预构建产物并通过 WebSocket 验证更新和重连。加 `--browser` 可进一步检查页面保留 React 组件状态。可在 Python 虚拟环境中安装浏览器测试工具。
+`tests/react_vite.py` 在临时项目中执行生产构建、检查预构建产物并通过 WebSocket 验证更新和重连。加 `--vite8` 会用 [Vite 8 依赖](tests/frameworks/react-vite8) 和 @vitejs/plugin-react 6 运行同一项目。加 `--browser` 可验证生产页面的点击交互和开发时的 React 状态保留。可在 Python 虚拟环境中安装浏览器测试工具。
 
 ~~~sh
 python3 -m pip install playwright==1.58.0
 python3 -m playwright install chromium
 python3 tests/react_vite.py target/gelato --browser
+python3 tests/react_vite.py target/gelato --browser --vite8
 ~~~
 
 [GitHub Actions](.github/workflows/ci.yml) 在 macOS arm64、Linux x86_64 和 Linux arm64 上构建和测试。每个平台都会检查动态库依赖，在空 PATH 下验证单文件执行并上传可执行文件与 SHA-256 校验值。macOS 还会执行 Chromium 测试。下载后解压，在同目录运行 `shasum -a 256 -c gelato.sha256` 并执行 `chmod +x gelato`。

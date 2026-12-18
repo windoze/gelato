@@ -60,7 +60,7 @@ fn options(require: bool, web: bool) -> ResolveOptions {
         condition_names: conditions.into_iter().map(String::from).collect(),
         main_fields: fields.into_iter().map(String::from).collect(),
         extensions: [
-            ".js", ".json", ".cjs", ".mjs", ".ts", ".tsx", ".mts", ".jsx",
+            ".js", ".json", ".node", ".cjs", ".mjs", ".ts", ".tsx", ".mts", ".jsx",
         ]
         .into_iter()
         .map(String::from)
@@ -227,9 +227,6 @@ impl Packages {
         crate::watch::report(Path::new(&path));
         if path.ends_with(".d.ts") || path.ends_with(".d.mts") {
             return Err(format!("Cannot execute declaration file {path}"));
-        }
-        if path.ends_with(".node") {
-            return Err(format!("Native Node addons are not supported: {path}"));
         }
         Ok(path)
     }

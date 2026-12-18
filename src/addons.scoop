@@ -1,0 +1,50 @@
+package gelato
+
+import scoop.v8.*
+
+@Extern(name = "gelato_addons_install")
+private fun installNative(): Int
+
+@Extern(name = "gelato_addons_active")
+private fun activeNative(): Int
+
+@Extern(name = "gelato_addons_pending")
+private fun pendingNative(): Int
+
+@Extern(name = "gelato_addons_close")
+private fun closeNative(): Unit
+
+// 在 V8 进入当前 isolate 时安装，扩展第一次加载时才创建 libuv 循环。
+fun installAddons(js: JsRuntime): JsFunction {
+    js
+        .registerFunction("__gelatoInstallNative") { _ ->
+            @Unsafe {
+                if (installNative() == 0)
+                    throw IllegalStateException(Some("Cannot enter addon context"))
+            }
+            JsValue.Undefined
+        }
+    return js
+        .eval(
+            "(() => { __gelatoInstallNative(); delete globalThis.__gelatoInstallNative; const pump = globalThis.__gelatoNativePump || (() => {}); delete globalThis.__gelatoNativePump; return pump })()"
+        )
+        .asFunction()
+}
+
+fun hasAddons(): Boolean {
+    @Unsafe {
+        return activeNative() != 0
+    }
+}
+
+fun hasNativeWork(): Boolean {
+    @Unsafe {
+        return pendingNative() != 0
+    }
+}
+
+fun closeAddons() {
+    @Unsafe {
+        closeNative()
+    }
+}

@@ -33,6 +33,15 @@ supported-targets = [
 "scoop:scoop.test" = "0.1.0"
 
 [[native.libraries]]
+name = "gelato_addons"
+when = { os = ["darwin", "linux"] }
+kind = "static"
+[native.libraries.files]
+aarch64-apple-darwin = "native/aarch64-apple-darwin/libgelato_addons.a"
+x86_64-unknown-linux-gnu = "native/x86_64-unknown-linux-gnu/libgelato_addons.a"
+aarch64-unknown-linux-gnu = "native/aarch64-unknown-linux-gnu/libgelato_addons.a"
+
+[[native.libraries]]
 name = "gelato_oxc"
 kind = "static"
 [native.libraries.files]

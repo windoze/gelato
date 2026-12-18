@@ -146,7 +146,7 @@ fun execute(
             val inlineUrl = if (mode == "") "" else evalModuleUrl()
             compiler.install(js, inlineUrl)
             val loop = eventLoop()
-            val driver = EventDriver(loop, control)
+            val driver = EventDriver(loop, control, installAddons(js))
             val servers = HttpServers(js, driver)
             loop
                 .run {
@@ -202,6 +202,11 @@ private fun bootstrap(js: JsRuntime, driver: EventDriver, args: Array<String>) {
     js
         .registerBinaryFunction("__gelatoStart") { fn, delay ->
             JsValue.number(driver.start(fn.asFunction(), delay.asInt()))
+        }
+    js
+        .registerBinaryFunction("__gelatoReference") { id, referenced ->
+            driver.reference(id.asInt(), referenced.asBoolean())
+            JsValue.Undefined
         }
     js
         .registerFunction("__gelatoCancel") { values ->

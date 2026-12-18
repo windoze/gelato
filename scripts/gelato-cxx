@@ -1,0 +1,5 @@
+#!/bin/sh
+# Preserve the public addon ABI in the ELF dynamic symbol table through stripping.
+exec "${GELATO_CXX:-clang++-22}" "$@" \
+  '-Wl,--export-dynamic-symbol=napi_*' '-Wl,--export-dynamic-symbol=node_api_*' \
+  '-Wl,--export-dynamic-symbol=uv_*'

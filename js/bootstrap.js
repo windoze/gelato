@@ -1,4 +1,5 @@
-((write, start, cancel, args, version, serve) => {
+((write, start, cancel, args, version, serve, reference) => {
+  delete globalThis.__gelatoReference
   delete globalThis.__gelatoWrite
   delete globalThis.__gelatoStart
   delete globalThis.__gelatoCancel
@@ -53,13 +54,42 @@
   const error = output(true)
   Object.assign(console, { log, info: log, debug: log, warn: error, error })
 
-  globalThis.setTimeout = (fn, delay = 0, ...args) => {
-    if (typeof fn !== "function") throw new TypeError("Expected a function")
-    const ms = Math.trunc(delay)
-    return start(() => fn(...args), ms > 0 && ms <= 2147483647 ? ms : 0)
+  class Timeout {
+    #id
+    #referenced = true
+    #active = true
+    #delay
+    #tick
+    constructor(fn, delay, repeat, args) {
+      if (typeof fn !== "function") throw new TypeError("Expected a function")
+      const ms = Math.trunc(delay)
+      this.#delay = ms > 0 && ms <= 2147483647 ? ms : 0
+      this.#tick = () => {
+        if (!repeat) this.#active = false
+        const prior = this.#id
+        fn.apply(this, args)
+        if (repeat && this.#active && prior === this.#id) this.refresh()
+      }
+      this.refresh()
+    }
+    refresh() {
+      if (this.#id) cancel(this.#id)
+      this.#active = true
+      this.#id = start(this.#tick, this.#delay)
+      if (!this.#referenced) reference(this.#id, false)
+      return this
+    }
+    hasRef() { return this.#referenced }
+    ref() { reference(this.#id, true); this.#referenced = true; return this }
+    unref() { reference(this.#id, false); this.#referenced = false; return this }
+    close() { this.#active = false; cancel(this.#id); return this }
+    [Symbol.toPrimitive]() { return this.#id }
+    [Symbol.dispose]() { this.close() }
   }
-
-  globalThis.clearTimeout = id => {
+  globalThis.setTimeout = (fn, delay = 0, ...args) => new Timeout(fn, delay, false, args)
+  globalThis.setInterval = (fn, delay = 0, ...args) => new Timeout(fn, delay, true, args)
+  globalThis.clearTimeout = globalThis.clearInterval = id => {
+    if (id instanceof Timeout) { id.close(); return }
     const n = Number(id)
     if (Number.isInteger(n) && n > 0 && n <= 2147483647) cancel(n)
   }
@@ -68,4 +98,4 @@
     if (typeof fn !== "function") throw new TypeError("Expected a function")
     Promise.resolve().then(() => { fn() })
   }
-})(__gelatoWrite, __gelatoStart, __gelatoCancel, __gelatoArgs, __gelatoVersion, __gelatoServe)
+})(__gelatoWrite, __gelatoStart, __gelatoCancel, __gelatoArgs, __gelatoVersion, __gelatoServe, __gelatoReference)

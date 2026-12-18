@@ -1,5 +1,9 @@
-"""Test a real React app with Vite 4, prebundling, Fast Refresh and production builds."""
+"""Test a real React app with Vite 4 or 8, prebundling, Fast Refresh and production builds."""
 import argparse
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import threading
 import os
 from pathlib import Path
 import shutil
@@ -20,6 +24,19 @@ def browser_test(base, root):
             errors = []
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+            # Load the emitted files separately from the development middleware.
+            handler = partial(SimpleHTTPRequestHandler, directory=str(root / "dist"))
+            with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    page.goto(f"http://127.0.0.1:{server.server_port}/")
+                    page.get_by_role("button", name="Scoops 0").click(timeout=10000)
+                    page.get_by_role("button", name="Scoops 1").wait_for(timeout=10000)
+                    print("Production React bundle OK", flush=True)
+                finally:
+                    server.shutdown()
+                    thread.join()
             for before, after in [("Scoops", "Gelato"), ("Gelato", "Scoops")]:
                 # Rendering can finish before the new HMR WebSocket is ready.
                 with page.expect_event("console", predicate=lambda msg: msg.text == "[vite] connected.",
@@ -43,10 +60,14 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--browser", action="store_true", help="Also verify React state in Chromium")
+    parser.add_argument("--vite8", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="gelato-vite-") as temp:
         binary = shutil.copy2(args.binary.resolve(), Path(temp) / "gelato")
         root = shutil.copytree(FIXTURE, Path(temp) / "app", ignore=shutil.ignore_patterns("node_modules", "dist"))
+        if args.vite8:
+            for name in ("package.json", "gelato.lock"):
+                shutil.copy2(FIXTURE.with_name("react-vite8") / name, root / name)
         env = dict(os.environ, PATH="", NODE_ENV="development", GELATO_REACT_TEST="1")
         install = [binary, "install", "--frozen-lockfile"]
         if args.offline:
@@ -54,6 +75,8 @@ def main():
         subprocess.run(install, env=env, cwd=root, check=True, timeout=360)
         subprocess.run([binary, "build.mjs"], env=dict(env, NODE_ENV="production"),
                        cwd=root, check=True, timeout=90)
+        assert (root / "dist/index.html").exists()
+        assert any((root / "dist/assets").glob("*.js"))
         server = subprocess.Popen([binary, "dev.mjs"], env=env, cwd=root)
         try:
             address = root / ".address"
@@ -66,6 +89,9 @@ def main():
             else:
                 raise TimeoutError("Vite did not start")
             subprocess.run([binary, "hmr.mjs"], env=env, cwd=root, check=True, timeout=45)
+            metadata = json.loads((root / "node_modules/.vite/deps/_metadata.json").read_text())
+            for dependency in ("react", "react-dom/client", "react/jsx-dev-runtime"):
+                assert dependency in metadata["optimized"], dependency
             if args.browser:
                 browser_test(address.read_text(), root)
         finally:

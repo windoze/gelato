@@ -178,6 +178,21 @@ class NodeTests(unittest.TestCase):
             })
         """)
 
+    def test_native_client_helpers(self):
+        self.run_js(r"""
+            import assert from "node:assert/strict"
+            import {pathToFileURL} from "node:url"
+            import {setTimeout as sleep} from "node:timers/promises"
+            assert(pathToFileURL("\0virtual/example?#").href.endsWith("/%00virtual/example%3F%23"))
+            const interval=setInterval(()=>{throw Error("should be unreferenced")},30000)
+            assert.equal(interval.unref().hasRef(),false)
+            const timer=setTimeout(()=>{throw Error("cancelled")},30000)
+            assert.equal(timer.unref().ref().hasRef(),true)
+            clearTimeout(+timer)
+            sleep(30000,0,{ref:false})
+            await new Promise(resolve=>setTimeout(resolve,5).unref().refresh().ref())
+        """)
+
     def test_streams(self):
         self.run_js("""
             import {Readable,Transform,PassThrough} from "stream"

@@ -63,6 +63,11 @@ class OutgoingMessage extends Writable {
     }else this._headers.set(name,value)
     return this
   }
+  appendHeader(name,value){
+    if(this.headersSent)throw new Error("Headers already sent")
+    for(const v of Array.isArray(value)?value:[value])this._headers.append(name,v)
+    return this
+  }
   getHeader(name){return this._headers.get(name)??undefined}
   getHeaders(){return Object.fromEntries(this._headers)}
   getHeaderNames(){return [...this._headers.keys()]}
@@ -76,7 +81,7 @@ export class ServerResponse extends OutgoingMessage {
     this.req=req
     this.socket=this.connection=req.socket
     this.shouldKeepAlive=req.httpVersion==="1.1"?!token(req.headers.connection,"close"):!!token(req.headers.connection,"keep-alive")
-    this.on("error",()=>this.socket.destroy())
+    this.on("error",()=>this.socket?.destroy())
   }
   writeHead(status,message,headers){
     this.statusCode=status

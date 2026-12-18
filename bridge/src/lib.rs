@@ -8,6 +8,25 @@ mod packages;
 mod pm;
 mod watch;
 
+// The Windows target keeps its JS-only runtime until it has a PE addon loader.
+#[cfg(windows)]
+mod windows_addons {
+    #[unsafe(no_mangle)]
+    pub extern "C" fn gelato_addons_install() -> i32 {
+        -1
+    }
+    #[unsafe(no_mangle)]
+    pub extern "C" fn gelato_addons_active() -> i32 {
+        0
+    }
+    #[unsafe(no_mangle)]
+    pub extern "C" fn gelato_addons_pending() -> i32 {
+        0
+    }
+    #[unsafe(no_mangle)]
+    pub extern "C" fn gelato_addons_close() {}
+}
+
 use cache::{Artifact, Cache};
 use config::Configs;
 use oxc_sourcemap::{SourceMap, Token};

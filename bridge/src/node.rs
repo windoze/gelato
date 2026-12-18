@@ -40,7 +40,7 @@ builtin_modules! {
     "fs"=>"fs","fs/promises"=>"fs-promises","os"=>"os","util"=>"util","util/types"=>"types",
     "crypto"=>"crypto","timers"=>"timers","timers/promises"=>"timers-promises","querystring"=>"querystring",
     "string_decoder"=>"string-decoder","child_process"=>"child-process","stream"=>"stream",
-    "stream/promises"=>"stream-promises","http"=>"http","https"=>"https","perf_hooks"=>"perf-hooks",
+    "stream/promises"=>"stream-promises","http"=>"http","http2"=>"http2","https"=>"https","perf_hooks"=>"perf-hooks",
 }
 
 fn system() -> Value {

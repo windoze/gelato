@@ -13,9 +13,14 @@ private struct Notification(val id: Int, val failure: Throwable?)
 
 // A scheduled notification may already be queued when clearTimeout runs.
 // Only the owner event loop may touch the handles and work count.
-class EventDriver(private val loop: EventLoop, private val control: WorkerControl? = None) :
+class EventDriver(
+    private val loop: EventLoop,
+    private val control: WorkerControl?,
+    private val addons: JsFunction
+) :
     Closeable {
     private val active = HashMap<Int, Timer>()
+    private val unreferenced = HashMap<Int, Boolean>()
     private val ready = Channel<Notification>(Long.MAX_VALUE)
     private var nextId = 0
     private var work = 0
@@ -50,7 +55,14 @@ class EventDriver(private val loop: EventLoop, private val control: WorkerContro
         return id
     }
 
+    fun reference(id: Int, referenced: Boolean) {
+        if (referenced)
+            unreferenced.remove(id)
+        else if (active.containsKey(id)) unreferenced.put(id, true)
+    }
+
     fun cancel(id: Int) {
+        unreferenced.remove(id)
         val timer = active.remove(id) ?: return
         timer.registration.dispose()
         timer.callback.close()
@@ -61,6 +73,7 @@ class EventDriver(private val loop: EventLoop, private val control: WorkerContro
         var delay = 1L
         while (true) {
             if (control?.stopped?.load() == Some(true)) return
+            if (hasAddons()) addons.call().close()
             val tasks = js.pump()
             if (entry.state == JsPromiseState.Rejected) entry.result()
             checkRejections(js)
@@ -70,7 +83,9 @@ class EventDriver(private val loop: EventLoop, private val control: WorkerContro
                 yieldCoroutine()
                 continue
             }
-            if (!background && active.size == 0L && work == 0) {
+            // Recheck after V8 drains microtasks. A fulfilled native promise
+            // can start the next build or plugin callback in the same turn.
+            if (!background && !hasNativeWork() && active.size == unreferenced.size && work == 0) {
                 if (entry.state == JsPromiseState.Pending) {
                     when (js.stalledTopLevelAwait()) {
                         case Some(val error) -> throw error
@@ -80,7 +95,7 @@ class EventDriver(private val loop: EventLoop, private val control: WorkerContro
                 }
                 return
             }
-            val poll = if (background || control?.stopped?.load() != None)
+            val poll = if (background || hasAddons() || control?.stopped?.load() != None)
                 Some(notifyAfter(0, delay))
             else
                 None
@@ -98,6 +113,7 @@ class EventDriver(private val loop: EventLoop, private val control: WorkerContro
                 continue
             }
             if (event.id == -1) continue
+            unreferenced.remove(event.id)
             val timer = active.remove(event.id) ?: continue
             timer.callback.use { fn -> fn.call().close() }
         }
@@ -110,6 +126,8 @@ class EventDriver(private val loop: EventLoop, private val control: WorkerContro
         }
         active.clear()
         ready.close()
+        addons.close()
+        closeAddons()
     }
 }
 

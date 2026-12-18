@@ -17,6 +17,10 @@ export function pathToFileURL(input) {
   if (typeof input !== "string") throw new TypeError("Expected a filename")
   const path = resolve(input)
   const slash = input.endsWith(sep) && !path.endsWith(sep) ? sep : ""
+  // Virtual module ids can contain NUL. Encode those ids without turning
+  // them into filesystem paths (which must still reject NUL).
+  if (path.includes("\0") && sep === "/")
+    return new URL("file://" + encodeURI(path + slash).replaceAll("#", "%23").replaceAll("?", "%3F"))
   return new URL(fileUrl(path + slash))
 }
 

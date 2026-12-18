@@ -48,7 +48,7 @@ jobs:
         name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential libatomic1 openssl
+          sudo apt-get install -y build-essential clang-22 cmake libatomic1 openssl
       - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@db6e4282424010726733a5f7d532cee65354fdb66ff5dbf65602b9144863aeb1
         with:
           version: 0.1.0-alpha.8
@@ -59,7 +59,8 @@ jobs:
           path: |
             ~/.cargo/registry
             target/npm-cache/packages-v1/tarballs
-          key: gelato-${{ matrix.target }}-${{ hashFiles('bridge/Cargo.lock', 'tests/frameworks/**/gelato.lock') }}
+            target/deps/*.tar.gz
+          key: gelato-${{ matrix.target }}-${{ hashFiles('bridge/Cargo.lock', 'scripts/build_addons.py', 'tests/frameworks/**/gelato.lock') }}
       - name: Check Rust and build the static bridge
         working-directory: bridge
         run: |
@@ -72,25 +73,36 @@ jobs:
           scoop fmt . --check
           scoop pm resolve .
           scoop pm resolve . --purpose test
-          scoop build . --release --locked -o target/gelato
+          link=()
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            link=(--cxx "$GITHUB_WORKSPACE/scripts/gelato-cxx")
+          fi
+          scoop build . --release --locked "${link[@]}" -o target/gelato
           scoop check . --release --tests --frozen
-          scoop test . --release --frozen
+          scoop test . --release --frozen "${link[@]}"
           python scripts/verify_binary.py target/gelato "${{ matrix.target }}"
       - name: Runtime, package manager, Node, HTTP, watch and upgrade
         run: |
           for suite in cli typescript packages install commands node async_node http_runtime live development; do
             python "tests/$suite.py" target/gelato -v
           done
-      - name: Express, Koa, Hono and Vite 4
-        run: python tests/frameworks.py target/gelato
-      - name: React build, dependency optimization and HMR
-        run: python tests/react_vite.py target/gelato
+      - name: Node-API, libuv and native npm addons
+        run: python tests/native_addons.py target/gelato
+      - name: Express, Koa, Hono and Vite
+        run: |
+          python tests/frameworks.py target/gelato
+          python tests/frameworks.py target/gelato --vite8
+      - name: Vite 4 and 8 React builds, dependency optimization and HMR
+        run: |
+          python tests/react_vite.py target/gelato
+          python tests/react_vite.py target/gelato --vite8
       - if: runner.os == 'macOS'
         name: Verify React Fast Refresh in Chromium
         run: |
           python -m pip install playwright==1.58.0
           python -m playwright install chromium
           python tests/react_vite.py target/gelato --offline --browser
+          python tests/react_vite.py target/gelato --vite8 --offline --browser
       - uses: actions/upload-artifact@v7
         with:
           name: gelato-${{ matrix.target }}

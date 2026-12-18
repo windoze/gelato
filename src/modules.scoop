@@ -76,6 +76,8 @@ private fun readModule(compiler: Transpiler, url: String): String {
 }
 
 private fun loadModule(compiler: Transpiler, url: String): String {
+    if (url.endsWith(".node") && url.startsWith("file:"))
+        return "import { load } from 'gelato:commonjs'; export default load(import.meta.url)"
     if (url.startsWith("gelato:require:"))
         return "import { createRequire } from 'node:module'; export default createRequire(import.meta.url.slice('gelato:require:'.length))"
     if (url == "gelato:jsx") return includeStr("../js/jsx.js")

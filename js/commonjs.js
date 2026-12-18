@@ -61,7 +61,8 @@ export function load(url, parent = null) {
     return mod.exports
   }
 
-  const compiled = factory(url)
+  const native = file.endsWith(".node")
+  const compiled = native ? undefined : factory(url)
   if (compiled === null) {
     try {
       const namespace = importSync(url)
@@ -81,7 +82,8 @@ export function load(url, parent = null) {
   // 先登记，循环依赖能读取已执行的部分。执行失败后可在下一次 require 重试。
   cache[file] = mod
   try {
-    if (typeof compiled === "string") mod.exports = JSON.parse(compiled.replace(/^\uFEFF/, ""))
+    if (native) process.dlopen(mod, file)
+    else if (typeof compiled === "string") mod.exports = JSON.parse(compiled.replace(/^\uFEFF/, ""))
     else compiled.call(mod.exports, mod.exports, mod.require, mod, file, dir)
     mod.loaded = true
     return mod.exports
@@ -96,4 +98,5 @@ export function load(url, parent = null) {
 export const builtinModules = Object.freeze(system.modules)
 export const isBuiltin = name => typeof name === "string" && builtinModules.includes(name.replace(/^node:/,""))
 export const Module = { createRequire, builtinModules, isBuiltin }
+process.getBuiltinModule = name => isBuiltin(name) ? load(resolveFrom(entry, name)) : undefined
 export default Module

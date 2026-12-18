@@ -1,0 +1,12 @@
+{
+  "name": "gelato-native-compat",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.80",
+    "@swc/core": "^1.15.0",
+    "@node-rs/argon2": "^2.0.2",
+    "lightningcss": "1.33.0",
+    "rolldown": "1.5.1"
+  }
+}

@@ -8,7 +8,15 @@ export const {env,pid,ppid,arch,execPath}=system
 env.NODE_ENV??="production"
 export const platform=globalThis.__gelatoPlatform
 export const argv=[execPath,globalThis.__gelatoFilename(globalThis.__gelatoEntry),...Gelato.args,...(system.worker?.argv??[])]
-export const argv0=execPath, execArgv=[], versions={gelato:Gelato.version,node:"22.14.0"}, version="v"+versions.node
+const loadNative=globalThis.__gelatoNativeLoad
+delete globalThis.__gelatoNativeLoad
+export function dlopen(mod,filename){
+  if(!mod || typeof mod!=="object") throw new TypeError("Expected a module")
+  if(typeof filename!=="string") throw new TypeError("Expected an addon filename")
+  if (!loadNative) throw new Error("Native addons unavailable on this platform")
+  mod.exports=loadNative(filename,mod.exports??{})
+}
+export const argv0=execPath, execArgv=[], versions={gelato:Gelato.version,node:"22.14.0",...loadNative?{napi:"10"}:{}}, version="v"+versions.node
 export const cwd=()=>host("cwd")
 export const chdir=dir=>{host("chdir",String(dir))}
 export const nextTick=(fn,...args)=>queueMicrotask(()=>fn(...args))
@@ -41,7 +49,7 @@ const proc=new EventEmitter()
 export function exit(code=proc.exitCode??0){proc.emit("exit",Number(code));if(system.worker)globalThis.__gelatoExitWorker(Number(code));else host("exit",Number(code))}
 export const emitWarning=message=>console.warn(String(message))
 Object.assign(proc,{pid,ppid,env,platform,arch,execPath,argv,argv0,execArgv,cwd,chdir,nextTick,
-  versions,version,uptime,hrtime,stdin,stdout,stderr,exit,emitWarning,release:{name:"gelato"}})
+  dlopen,versions,version,uptime,hrtime,stdin,stdout,stderr,exit,emitWarning,release:{name:"gelato"}})
 if(system.uid!=null){proc.getuid=()=>system.uid;proc.getgid=()=>system.gid}
 globalThis.process=proc
 export default proc

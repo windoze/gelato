@@ -6,6 +6,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import build_addons
+
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
     "aarch64-apple-darwin": "aarch64-apple-darwin",
@@ -15,7 +17,7 @@ TARGETS = {
 }
 
 
-def notices(host, offline):
+def notices(host, offline, addons):
     # 只读取公开许可证及包名，不将本机 Cargo 目录写进二进制文件。
     command = ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", host]
     if offline:
@@ -25,6 +27,7 @@ def notices(host, offline):
     files = [(ROOT / "js/vendor/web-streams-polyfill/LICENSE", "web-streams-polyfill")]
     files.extend((path, "@oxc-project/runtime") for path in sorted((vendor / "oxc-runtime").glob("LICENSE*")))
     files.extend((path, "React DOM 19.3.1" if path.name == "LICENSE-react-dom" else "React 19.3.1") for path in sorted((vendor / "react").glob("LICENSE*")))
+    files.extend(addons)
     contents = {}
     for pkg in sorted(metadata["packages"], key=lambda pkg: pkg["id"]):
         if pkg["name"] == "gelato_oxc":
@@ -73,7 +76,7 @@ def main():
         tmp.replace(dest)
     finally:
         tmp.unlink(missing_ok=True)
-    notices(host, args.offline)
+    notices(host, args.offline, build_addons.build(TARGETS[host], args.offline))
     print(dest)
 
 

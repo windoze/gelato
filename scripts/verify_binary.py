@@ -36,7 +36,7 @@ def main():
     libs = subprocess.check_output([*tool, binary.name], text=True, cwd=binary.parent)
     print(libs)
     for line in libs.splitlines():
-        assert not any(s in line.lower() for s in ("not found", "libv8", "libnode", "gelato_oxc"))
+        assert not any(s in line.lower() for s in ("not found", "libv8", "libnode", "libuv", "gelato_addons", "gelato_oxc"))
     with tempfile.TemporaryDirectory() as d:
         copy = shutil.copy2(binary, Path(d) / "gelato")
 
@@ -45,8 +45,9 @@ def main():
                                            env={"PATH": "", "HOME": d, "GELATO_NO_CACHE": "1"})
 
         assert run("-p", "6 * 7").strip() == "42"
+        assert run("-p", "process.versions.napi").strip() == "10"
         notices = run("--licenses")
-        for package in ("This license applies to all parts of V8", "oxc ", "notify "):
+        for package in ("This license applies to all parts of V8", "oxc ", "notify ", "Node.js v24.14.0 Node-API", "libuv 1.51.0"):
             assert package in notices, package
         page = Path(d) / "page.tsx"
         page.write_text('import {renderToStaticMarkup} from "react-dom/server"; console.log(renderToStaticMarkup(<b>{42}</b>))')
