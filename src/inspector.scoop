@@ -1,0 +1,64 @@
+package gelato
+
+import scoop.collections.ArrayDeque
+import scoop.v8.*
+
+private struct InspectorCommand(val message: String, val receiver: JsFunction?)
+
+// Inspector 必须在当前 isolate 所属的事件循环中执行，不能在 JS 宿主回调里重入 V8。
+class InspectorQueue : Closeable {
+    private val queue = ArrayDeque<InspectorCommand>()
+    private var sink: JsFunction? = None
+
+    fun install(js: JsRuntime) {
+        js
+            .registerBinaryFunction("__gelatoInspector") { message, receiver ->
+                val callback = when (receiver) {
+                    case JsValue.Null -> None
+                    else -> Some(receiver.asFunction())
+                }
+                queue.addLast(InspectorCommand(message.asString(), callback))
+                JsValue.Undefined
+            }
+    }
+
+    private fun connected(): Boolean = when (sink) {
+        case Some(_) -> true
+        case None -> false
+    }
+
+    // 空消息标记连接边界。连接和关闭也按顺序排队，避免旧响应进入新会话。
+    fun pump(js: JsRuntime): Boolean {
+        if (queue.size == 0L && !connected()) return false
+        val session = js.inspector
+        var remaining = 64
+        while (remaining > 0) {
+            if (connected()) {
+                val message = session.receive()
+                if (message != None) {
+                    sink!!.call(JsValue.Text(message!!)).close()
+                    remaining -= 1
+                    continue
+                }
+            }
+            if (queue.size == 0L) return false
+            val command = queue.removeFirst()
+            if (command.message == "") {
+                if (connected()) session.close()
+                sink?.close()
+                sink = command.receiver
+            } else {
+                session.dispatch(command.message)
+            }
+            remaining -= 1
+        }
+        return true
+    }
+
+    public override fun close() {
+        sink?.close()
+        sink = None
+        while (queue.size > 0L)
+            queue.removeFirst().receiver?.close()
+    }
+}

@@ -3,9 +3,17 @@ const newGlobal = globalThis.__gelatoCreateContext
 delete globalThis.__gelatoCompileScript
 delete globalThis.__gelatoCreateContext
 const contexts = new WeakMap()
+export const constants = Object.freeze({DONT_CONTEXTIFY: Symbol("vm_context_no_contextify")})
 
 export function isContext(object) { return contexts.has(object) }
 export function createContext(sandbox = {}) {
+  if (sandbox === constants.DONT_CONTEXTIFY) {
+    // Expose this realm's global proxy itself. Writes, accessors and prototype
+    // changes must be visible immediately on both sides of runInContext.
+    const global = newGlobal()
+    contexts.set(global, {global})
+    return global
+  }
   if (!sandbox || typeof sandbox !== "object") throw new TypeError("Expected a context object")
   if (!isContext(sandbox)) {
     const global = newGlobal()
@@ -33,6 +41,7 @@ export class Script {
     const ctx = contexts.get(sandbox)
     if (!ctx) throw new TypeError("Expected a context created by vm.createContext")
     const {global, builtins, keys} = ctx
+    if (global === sandbox) return this.#execute(global)
     for (const k of keys) if (!Object.hasOwn(sandbox,k)) Reflect.deleteProperty(global,k)
     for (const k of Reflect.ownKeys(sandbox)) {
       Reflect.defineProperty(global,k,Object.getOwnPropertyDescriptor(sandbox,k))
@@ -52,4 +61,4 @@ export class Script {
 export const runInThisContext = (code,opts) => new Script(code,opts).runInThisContext(opts)
 export const runInContext = (code,ctx,opts) => new Script(code,opts).runInContext(ctx,opts)
 export const runInNewContext = (code,ctx,opts) => new Script(code,opts).runInNewContext(ctx,opts)
-export default {Script, createContext, isContext, runInThisContext, runInContext, runInNewContext}
+export default {constants, Script, createContext, isContext, runInThisContext, runInContext, runInNewContext}

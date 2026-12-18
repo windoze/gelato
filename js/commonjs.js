@@ -12,7 +12,24 @@ for (const key of ["ResolveRequire", "Filename", "Factory", "ImportSync", "Entry
   delete globalThis["__gelato" + key]
 }
 
+const initMeta = globalThis.__gelatoSetImportMeta
+const resolveImport = globalThis.__gelatoResolveImport
+delete globalThis.__gelatoSetImportMeta
+delete globalThis.__gelatoResolveImport
+initMeta((meta, url) => {
+  if (!url.startsWith("file://")) return
+  meta.filename = filename(url)
+  meta.dirname = path.dirname(meta.filename)
+  meta.main = entry === url
+  meta.resolve = specifier => {
+    const name = String(specifier)
+    if (isBuiltin(name)) return name.startsWith("node:") ? name : "node:" + name
+    return resolveImport(url, name)
+  }
+})
+
 const cache = Object.create(null)
+const extensions = Object.create(null)
 let main
 globalThis.global = globalThis
 
@@ -36,6 +53,7 @@ function localRequire(base, parent) {
     return filename(url)
   }
   require.cache = cache
+  require.extensions = extensions
   Object.defineProperty(require, "main", { get: () => main })
   return require
 }
@@ -62,7 +80,8 @@ export function load(url, parent = null) {
   }
 
   const native = file.endsWith(".node")
-  const compiled = native ? undefined : factory(url)
+  const handler = extensions[path.extname(file)]
+  const compiled = native || handler ? undefined : factory(url)
   if (compiled === null) {
     try {
       const namespace = importSync(url)
@@ -82,7 +101,8 @@ export function load(url, parent = null) {
   // 先登记，循环依赖能读取已执行的部分。执行失败后可在下一次 require 重试。
   cache[file] = mod
   try {
-    if (native) process.dlopen(mod, file)
+    if (handler) handler(mod, file)
+    else if (native) process.dlopen(mod, file)
     else if (typeof compiled === "string") mod.exports = JSON.parse(compiled.replace(/^\uFEFF/, ""))
     else compiled.call(mod.exports, mod.exports, mod.require, mod, file, dir)
     mod.loaded = true
@@ -99,6 +119,6 @@ export const builtinModules = Object.freeze(system.modules)
 export const isBuiltin = name => typeof name === "string" && builtinModules.includes(name.replace(/^node:/,""))
 import {syncBuiltinESMExports} from "gelato:node-internal"
 export {syncBuiltinESMExports}
-export const Module = { createRequire, builtinModules, isBuiltin, syncBuiltinESMExports }
+export const Module = { _extensions: extensions, createRequire, builtinModules, isBuiltin, syncBuiltinESMExports }
 process.getBuiltinModule = name => isBuiltin(name) ? load(resolveFrom(entry, name)) : undefined
 export default Module

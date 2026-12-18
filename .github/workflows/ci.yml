@@ -98,6 +98,8 @@ jobs:
           python tests/react_vite.py target/gelato --vite8
       - name: Vite CLI, TypeScript build, React, Vitest 5 and terminal shortcuts
         run: python tests/react_cli.py target/gelato
+      - name: React Testing Library, happy-dom, jsdom, Istanbul and V8 Inspector
+        run: python tests/react_testing.py target/gelato --offline --compare-node
       - if: runner.os == 'macOS'
         name: Verify React Fast Refresh in Chromium
         run: |

@@ -256,7 +256,8 @@ def exercise(binary, root, offline, with_browser):
 
     for pool in ([], ["--pool=threads"]):
         output = run("run", "test", "--reporter=verbose", "--logHeapUsage", *pool)
-        for text in ("renders a React button", "addition", "Vite defines", "fake Node timers", "mocked flavor", "5 passed"):
+        for text in ("renders a React button", "addition", "Vite defines", "fake Node timers", "mocked flavor",
+                     "click changes the counter", "cleanup and asynchronous updates", "7 passed"):
             assert text in output, output
         check_workers()
     src = root / "add.test.ts"
@@ -276,7 +277,14 @@ def exercise(binary, root, offline, with_browser):
         time.sleep(.25)
         src.write_text(original.replace("addition", "updated addition"))
         wait("updated addition", offset)
+        offset = wait("Waiting for file changes", offset)
+        ui = root / "ui.test.tsx"
+        component = ui.read_text()
+        time.sleep(.25)
+        ui.write_text(component.replace("click changes", "rerun click changes"))
+        wait("rerun click changes", offset)
         wait("Waiting for file changes", offset)
+    ui.write_text(component)
     check_workers()
     print("Vitest watch passed, failed and recovered, workers exited", flush=True)
     src.write_text(original)
@@ -298,7 +306,7 @@ def main():
         binary.parent.mkdir()
         shutil.copy2(args.binary.resolve(), binary)
         root = shutil.copytree(FIXTURE, Path(temp) / "app",
-                               ignore=shutil.ignore_patterns("node_modules", "dist", "*.tsbuildinfo"))
+                               ignore=shutil.ignore_patterns("node_modules", "dist", "coverage", "*.tsbuildinfo"))
         shutil.copy2(FIXTURE.with_name("react-vite") / "hmr.mjs", root)
         exercise(binary, root, args.offline, args.browser)
 

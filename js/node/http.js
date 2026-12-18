@@ -316,6 +316,36 @@ export class Server extends EventEmitter {
 }
 export const createServer=(opts,listener)=>new Server(opts,listener)
 
+// The fetch transport owns its connection pool. Track active requests here
+// so destroying an Agent also cancels requests without a JS Socket.
+export class Agent extends EventEmitter {
+  constructor(options={}) {
+    super()
+    this.options={...options}
+    this.keepAlive=!!options.keepAlive
+    this.maxSockets=options.maxSockets??Infinity
+    this.maxFreeSockets=options.maxFreeSockets??256
+    this.maxTotalSockets=options.maxTotalSockets??Infinity
+    this.sockets=Object.create(null)
+    this.freeSockets=Object.create(null)
+    this.requests=Object.create(null)
+    this._active=new Set()
+  }
+  get protocol(){ return "http:" }
+  get defaultPort(){ return 80 }
+  getName({host,hostname,port,localAddress,family}={}) {
+    return [host||hostname||"localhost",port||this.defaultPort,localAddress||"",family].slice(0,family?4:3).join(":")
+  }
+  createConnection(options,callback) { return net.connect(options,callback) }
+  destroy() {
+    for (const request of this._active) request.abort()
+    this._active.clear()
+    for (const sockets of [this.sockets,this.freeSockets])
+      for (const list of Object.values(sockets)) for (const socket of list) socket.destroy()
+  }
+}
+export const globalAgent = new Agent({keepAlive:true})
+
 export class ClientRequest extends OutgoingMessage {
   _chunks=[]
   constructor(input,opts,callback,protocol="http:"){
@@ -327,14 +357,20 @@ export class ClientRequest extends OutgoingMessage {
       this.url=(opts.protocol||protocol)+"//"+(opts.hostname||opts.host||"localhost")+(opts.port?":"+opts.port:"")+(opts.method?.toUpperCase()==="CONNECT"?"/":opts.path||"/")
     }
     this._options=opts||{}
+    this.agent=opts?.agent??globalAgent
     this.method=(opts?.method||"GET").toUpperCase()
     if(!/^[A-Z0-9_-]+$/.test(this.method))throw new TypeError("Invalid HTTP method")
     this._headers=new Headers(opts?.headers)
     this._controller=new AbortController()
-    this.signal=opts?.signal||this._controller.signal
+    this.signal=opts?.signal ? AbortSignal.any([opts.signal,this._controller.signal]) : this._controller.signal
     if(callback)this.once("response",callback)
   }
-  abort(){this._controller.abort();this.socket?.destroy();this.emit("abort")}
+  abort(){
+    if(this._controller.signal.aborted)return
+    this._controller.abort()
+    this.socket?.destroy()
+    this.emit("abort")
+  }
   _write(chunk,encoding,cb){this._chunks.push(chunk);cb()}
   _upgrade(done){
     const url=new URL(this.url)
@@ -417,11 +453,13 @@ export class ClientRequest extends OutgoingMessage {
     if(this.hasHeader("upgrade")||this.method==="CONNECT")return this._upgrade(done)
     this.headersSent=true
     const body=this._chunks.length?Buffer.concat(this._chunks):undefined
+    this.agent?._active?.add(this)
     fetch(this.url,{method:this.method,headers:this._headers,body,signal:this.signal,redirect:"manual"})
       .then(r=>this.emit("response",new IncomingMessage(r)),e=>this.emit("error",e))
+      .finally(()=>this.agent?._active?.delete(this))
     done()
   }
 }
 export const request=(...args)=>new ClientRequest(...args)
 export const get=(...args)=>request(...args).end()
-export default {createServer,request,get,Server,IncomingMessage,ServerResponse,ClientRequest,STATUS_CODES,METHODS}
+export default {Agent,globalAgent,createServer,request,get,Server,IncomingMessage,ServerResponse,ClientRequest,STATUS_CODES,METHODS}

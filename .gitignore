@@ -5,4 +5,5 @@ Cone.lock
 __pycache__/
 node_modules/
 tests/frameworks/react-cli/dist/
+tests/frameworks/react-cli/coverage/
 tests/frameworks/react-cli/*.tsbuildinfo

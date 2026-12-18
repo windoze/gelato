@@ -53,7 +53,9 @@ fn unpack(data: &[u8], dest: &Path, pkg: &Package) -> Result<Value> {
             "Invalid tarball prefix"
         );
         let mut path = dest.to_owned();
-        for component in parts {
+        // Some npm archives contain package/./dist. Keep every other component
+        // check and create_new so normalized aliases cannot replace a file.
+        for component in parts.filter(|part| *part != ".") {
             ensure!(safe_component(component), "Unsafe tarball path {name:?}");
             path.push(component);
         }
@@ -65,7 +67,44 @@ fn unpack(data: &[u8], dest: &Path, pkg: &Package) -> Result<Value> {
         total = total.saturating_add(entry.size());
         ensure!(total <= MAX_UNPACKED, "Unpacked package is too large");
         fs::create_dir_all(path.parent().unwrap())?;
-        let mut file = File::create_new(&path).with_context(|| format!("Cannot create {name}"))?;
+        let mut file = match File::create_new(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                // agent-base ships both ./dist/index.js and dist/index.js.
+                // Never replace the first copy. Compare in bounded chunks.
+                let name = name.to_owned();
+                let mut previous = File::open(&path)?;
+                let meta = previous.metadata()?;
+                ensure!(
+                    meta.is_file() && meta.len() == entry.size(),
+                    "Conflicting archive entry {name}"
+                );
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    ensure!(
+                        (meta.permissions().mode() & 0o111 != 0)
+                            == (entry.header().mode()? & 0o111 != 0),
+                        "Conflicting archive entry {name}"
+                    );
+                }
+                let mut incoming = [0; 8192];
+                let mut existing = [0; 8192];
+                let mut left = entry.size();
+                while left != 0 {
+                    let n = entry.read(&mut incoming)?;
+                    ensure!(n != 0, "Truncated tarball entry");
+                    previous.read_exact(&mut existing[..n])?;
+                    ensure!(
+                        incoming[..n] == existing[..n],
+                        "Conflicting archive entry {name}"
+                    );
+                    left -= n as u64;
+                }
+                continue;
+            }
+            Err(error) => return Err(error).with_context(|| format!("Cannot create {name}")),
+        };
         ensure!(
             io::copy(&mut entry, &mut file)? == entry.size(),
             "Truncated tarball entry"

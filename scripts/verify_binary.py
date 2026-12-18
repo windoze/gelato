@@ -46,6 +46,10 @@ def main():
 
         assert run("-p", "6 * 7").strip() == "42"
         assert run("-p", "process.versions.napi").strip() == "10"
+        assert run("-e", 'import {Session} from "node:inspector/promises";'
+                   'const s = new Session(); s.connect();'
+                   'console.log((await s.post("Runtime.evaluate",{expression:"21 * 2"})).result.value);'
+                   's.disconnect()').strip() == "42"
         notices = run("--licenses")
         for package in ("This license applies to all parts of V8", "oxc ", "notify ", "Node.js v24.14.0 Node-API", "libuv 1.51.0"):
             assert package in notices, package

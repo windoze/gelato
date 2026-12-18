@@ -10,8 +10,13 @@
   }
 
   const abort = Symbol()
+  // The caller may reuse one signal for many completed requests. Keep parents
+  // alive while a child is in use, without retaining every response stream.
+  const followers = new FinalizationRegistry(({children, ref}) => children.delete(ref))
   class AbortSignal extends EventTarget {
     #reason
+    #parents = new Set()
+    #children = new Set()
     #handler = null
     get onabort() { return this.#handler }
     set onabort(fn) {
@@ -31,6 +36,11 @@
     [abort](reason = new DOMException("The operation was aborted", "AbortError")) {
       if (this.aborted) return
       this.#reason = reason
+      followers.unregister(this)
+      for (const {children, ref} of this.#parents) children.delete(ref)
+      this.#parents.clear()
+      for (const ref of this.#children) ref.deref()?.[abort](reason)
+      this.#children.clear()
       this.dispatchEvent(new Event("abort"))
     }
 
@@ -53,7 +63,12 @@
       const result = new AbortSignal(abort)
       const first = list.find(s => s.aborted)
       if (first) result[abort](first.reason)
-      else for (const s of list) s.addEventListener("abort", () => result[abort](s.reason), { signal: result })
+      else for (const parent of new Set(list)) {
+        const ref = new WeakRef(result)
+        parent.#children.add(ref)
+        result.#parents.add({parent, children:parent.#children, ref})
+        followers.register(result, {children:parent.#children, ref}, result)
+      }
       return result
     }
   }

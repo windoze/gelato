@@ -75,6 +75,8 @@ class RegistryCase(unittest.TestCase):
             content.update(files or {})
             for path, text in content.items():
                 entry = tarfile.TarInfo("package/" + path)
+                if bad == "mode" and path.startswith("./"):
+                    entry.mode = 0o755
                 entry.size = len(text.encode())
                 tar.addfile(entry, io.BytesIO(text.encode()))
             if bad == "link":
@@ -209,6 +211,25 @@ class InstallTests(RegistryCase):
         self.assertIn("integrity", self.invoke("install", "--offline", status=1))
         self.invoke("install")
         self.assertNotEqual(archive.read_bytes(), b"damaged")
+
+    def test_identical_dot_segments(self):
+        payload = "const label = 'gelato'\n" * 600
+        self.publish("dotted", "1.0.0", files={"./dist/item.js": payload, "dist/item.js": payload})
+        self.invoke("add", "dotted")
+        self.assertEqual((self.modules / "dotted/dist/item.js").read_text(), payload)
+
+    def test_normalized_conflicts_are_rejected(self):
+        payload = "a" * 9000
+        self.publish("conflict", "1.0.0", files={"dist/item.js": payload, "dist/./item.js": payload[:-1] + "b"})
+        self.assertIn("Conflicting archive entry", self.invoke("add", "conflict", status=1))
+        self.assertFalse(self.lock.exists())
+        self.assertFalse(self.modules.exists())
+
+    def test_normalized_executable_conflict(self):
+        self.publish("mode", "1.0.0", files={"bin/run": "x", "./bin/run": "x"}, bad="mode")
+        self.assertIn("Conflicting archive entry", self.invoke("add", "mode", status=1))
+        self.assertFalse(self.lock.exists())
+        self.assertFalse(self.modules.exists())
 
     def test_unsafe_archives_are_rejected(self):
         self.publish("escape", "1.0.0", files={"../../outside": "bad"})

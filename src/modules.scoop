@@ -136,6 +136,10 @@ fun installModules(js: JsRuntime, compiler: Transpiler, inlineUrl: String) {
                 )
         }
     js
+        .registerBinaryFunction("__gelatoResolveImport") { base, name ->
+            JsValue.Text(resolveModule(compiler, name.asString(), Some(base.asString())))
+        }
+    js
         .registerBinaryFunction("__gelatoResolveRequire") { base, name ->
             JsValue.Text(resolveModule(compiler, name.asString(), Some(base.asString()), true))
         }

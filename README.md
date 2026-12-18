@@ -66,7 +66,7 @@ gelato --version
 
 - 入口路径相对于启动目录。脚本参数保存在只读的 Gelato.args 中，Gelato.version 是运行时版本。使用 gelato -- -example.js 运行以连字符开头的文件名。
 - `-e` 或 `--eval` 在内存中运行 JavaScript 模块，`-p` 或 `--print` 计算并输出表达式。支持顶层 await、相对导入和 require。首个附加参数位于 `process.argv[1]`。脚本内的 `node -e` 和 `node -p` 也可使用这两个入口。
-- 源码按 UTF-8 读取，支持 ES 模块和 CommonJS。相对导入从引用方目录查找，支持省略常见扩展名，也可传入绝对路径或本地 file:/// URL。静态导入与动态导入共享按规范文件 URL 建立的缓存，import.meta.url 返回该地址。
+- 源码按 UTF-8 读取，支持 ES 模块和 CommonJS。相对导入从引用方目录查找，支持省略常见扩展名，也可传入绝对路径或本地 file:/// URL。静态导入与动态导入共享按规范文件 URL 建立的缓存，`import.meta.url` 返回该地址。文件模块还提供 `import.meta.filename`、`import.meta.dirname`、`import.meta.main` 和使用 ES 模块解析规则的 `import.meta.resolve()`。
 - console.log、info 和 debug 写入标准输出，warn 和 error 写入标准错误。支持 setTimeout、clearTimeout、queueMicrotask 和顶层 await。入口完成后仍会执行未取消的定时器。
 - 正常执行退出码为 0，脚本可通过 process.exitCode 指定退出码。脚本错误、未处理的拒绝或没有活跃任务的未完成顶层 await 返回 1。命令行用法错误返回 2。
 
@@ -231,6 +231,9 @@ gelato run dev
 gelato run typecheck
 gelato run test
 gelato run test --pool=threads
+gelato run test --environment=jsdom
+gelato run test:coverage --coverage.provider=istanbul
+gelato run test:coverage --coverage.provider=v8
 gelato run build
 gelato run preview
 ~~~
@@ -239,26 +242,42 @@ gelato run preview
 
 使用 `gelato run test:watch` 监听修改，按 `q` 退出。示例通过包脚本运行 Vitest，覆盖默认的 forks 进程池和 threads 线程池、React 服务端渲染、TS 模块、模拟模块、内联快照和定时器。暂未支持 vmForks 和 vmThreads。交互终端和进程间通信在 macOS 和 Linux 上实现。
 
+[组件测试](tests/frameworks/react-cli/ui.test.tsx) 使用 React Testing Library 16.3.0，默认在 happy-dom 20.0.11 下运行。传入 `--environment=jsdom` 可切换到 jsdom 27.4.0。测试通过角色和名称找到按钮，点击后检查计数变化，并验证异步渲染、卸载及测试之间的清理。DOM 实现、测试工具和两个覆盖率提供方都由项目锁文件固定。
+
+两种覆盖率提供方都能生成 text、JSON、LCOV 和 HTML 报告。下列命令在示例项目中验证函数覆盖率阈值。只渲染页面时，按钮的点击回调没有执行，覆盖率为 1/2，第一条命令退出码为 1。加入组件测试后达到 2/2，第二条命令退出码为 0。把 `v8` 换成 `istanbul` 可重复验证。
+
+~~~sh
+gelato run test:coverage App.test.tsx --coverage.provider=v8 --coverage.thresholds.functions=100
+gelato run test:coverage App.test.tsx ui.test.tsx --coverage.provider=v8 --coverage.thresholds.functions=100
+~~~
+
 ## Node.js 兼容接口
 
 支持 `node:` 前缀和裸名称。ES 模块和 CommonJS 共享同一组内置模块。通过 `node:module` 的 `builtinModules` 和 `isBuiltin` 查询已提供的入口。当前实现覆盖下表中的常见用法，不能保证所有 Node 应用都能直接运行。
 
 | 模块 | 已实现的主要能力 |
 | --- | --- |
-| module、path、url | createRequire、path/posix、路径拼接与解析、URL、URLSearchParams、本地文件 URL 和路径互转 |
-| process、os、perf_hooks | memoryUsage、kill、信号、beforeExit 与 exit、参数、环境变量快照、工作目录、标准输入输出、错误输出、退出码、进程与主机信息、hrtime 和 performance.now |
-| buffer、string_decoder | Uint8Array 派生的 Buffer、UTF-8、十六进制、Base64、整数和浮点读写、跨块 UTF-8 解码 |
+| module、path、url | createRequire、require.extensions、path/posix、toNamespacedPath、路径拼接与解析、URL、URLSearchParams、本地文件 URL 和路径互转 |
+| process、os、perf_hooks | memoryUsage、kill、信号、beforeExit 与 exit、参数、环境变量快照、工作目录、标准输入输出、错误输出、退出码、进程与主机信息、totalmem、hrtime、performance.now、标记、测量和 PerformanceObserver |
+| buffer、string_decoder | Uint8Array 派生的 Buffer、Blob、File、isAscii、isUtf8、UTF-8、十六进制、Base64、整数和浮点读写、跨块 UTF-8 解码 |
 | fs、fs/promises | writeSync、statfsSync、异步文件读写、FileHandle、位置读写、分块读写流、目录遍历、元数据、链接、watch 与 watchFile，以及对应的常用同步接口 |
 | events、timers、timers/promises | EventEmitter、once、异步事件迭代、定时器和可取消的延时 Promise |
+| stream/web | 与全局 Web Streams 共享构造函数，包括 TextEncoderStream 和 TextDecoderStream |
 | stream、stream/promises | Readable、Writable、Duplex、Transform、PassThrough、pipeline、finished、Web Streams 转换 |
-| http、https | createServer、request、get、HTTP/1.1 请求和响应流、upgrade 事件与原始套接字，HTTPS 服务使用 PEM 证书与私钥 |
+| http、https | createServer、request、get、Agent、HTTP/1.1 请求和响应流、upgrade 事件与原始套接字，HTTPS 服务使用 PEM 证书与私钥 |
 | crypto | SHA-1、SHA-256、SHA-384、SHA-512 摘要和 HMAC、timingSafeEqual、随机字节、UUID、getRandomValues、subtle.digest |
 | assert、assert/strict、util、util/types、querystring | 常用断言、promisify、callbackify、格式化、类型判断及查询字符串编解码 |
 | net、tls | TCP 服务与连接、双工流、半关闭、超时、TLS 客户端与服务端、PEM 证书与密钥、CA 和 ALPN |
-| console、readline、vm | Console、终端按键事件、Script、createContext、runInContext、runInNewContext、runInThisContext |
+| console、readline、vm | Console、终端按键事件、Script、createContext、constants.DONT_CONTEXTIFY、runInContext、runInNewContext、runInThisContext |
 | child_process | fork、send、disconnect、spawn、exec、execFile、标准流、超时和信号，以及 spawnSync、execFileSync、execSync |
 | worker_threads、v8 | 独立线程与 V8 实例、JS / TS 入口与 eval、workerData、parentPort、postMessage、terminate、进程内 MessageChannel 和 V8 值序列化 |
+| inspector、inspector/promises | 进程内 Session、回调与 Promise、协议通知、Runtime、Debugger 和 Profiler 命令 |
+| diagnostics_channel | channel、tracingChannel、订阅和 AsyncLocalStorage 绑定 |
 | async_hooks、dns、zlib 等 | AsyncLocalStorage、AsyncResource、定时器钩子、lookup、createGzip 和 createGunzip 流及常用压缩接口 |
+
+每个 V8 实例同时支持一个进程内 Inspector 会话，主线程与 worker 各自独立。调用 `session.connect()` 后用 `post()` 发送命令，结束时调用 `disconnect()`。事件循环在 JS 返回后派发命令。Vitest 的 V8 提供方通过 Profiler 采集精确覆盖率。没有开放调试端口，`inspector.url()` 返回 `undefined`，不支持远程附加调试器。
+
+全局 `structuredClone()` 使用 V8 序列化，支持循环引用、Map、Set、类型化数组以及转移 ArrayBuffer。转移列表目前只接受 ArrayBuffer。
 
 Web 全局对象包括 `Event`、`CustomEvent`、`MessageEvent` 和 `EventTarget`。监听器支持 `once`、`passive` 和用 `AbortSignal` 取消。WebSocket 和 AbortSignal 共用事件分发逻辑。
 
@@ -268,7 +287,7 @@ Web 全局对象包括 `Event`、`CustomEvent`、`MessageEvent` 和 `EventTarget
 
 HTTP/1.1 服务端可以用 `server.on("upgrade", (request, socket, head) => …)` 接手连接。客户端在 `http.request` 或 `https.request` 中设置 Upgrade 和 Connection 请求头，通过 `request.on("upgrade", (response, socket, head) => …)` 接收 101 应答。`head` 是 HTTP 头之后已读取的原始字节，交给上层协议时只消费一次。升级后由应用负责管理套接字。使用 `Gelato.serve` 的 WebSocket 服务仍调用 `server.upgrade(request)`。
 
-异步文件操作交给阻塞线程池，TCP、TLS 和异步子进程接入静态链接的 Tokio。每个 V8 实例通过独立队列接收完成通知，有活动任务时按 1 到 8 毫秒间隔取回结果。HTTP 客户端发送前会缓冲请求正文。TLS 客户端始终验证证书，测试自签名服务时请传入 `ca`。暂不支持通过 `rejectUnauthorized: false` 跳过验证、双向认证和 Unix 域套接字。
+异步文件操作交给阻塞线程池，TCP、TLS 和异步子进程接入静态链接的 Tokio。每个 V8 实例通过独立队列接收完成通知，有活动任务时按 1 到 8 毫秒间隔取回结果。Node HTTP 客户端发送前会缓冲请求正文。普通请求的连接池由 fetch 管理，Agent 可以取消等待响应头的请求，尚不支持自定义连接池调度。TLS 客户端始终验证证书，测试自签名服务时请传入 `ca`。暂不支持通过 `rejectUnauthorized: false` 跳过验证、双向认证和 Unix 域套接字。
 
 Worker 在独立的 Scoop 线程中执行，和主线程共用进程。消息经过 V8 序列化，支持循环引用、BigInt 和类型化数组。转移 ArrayBuffer 会分离发送端的缓冲区，接收端获得字节副本。暂不支持在线程间传递 MessagePort 或共享 SharedArrayBuffer。为兼容部分 npm 包的版本检测，`process.versions.node` 报告 `22.14.0`，真实版本使用 `process.versions.gelato` 查询。部分流、定时器、错误类型和事件顺序与 Node 有差异。完整 Web Crypto 仍未提供。
 
@@ -484,7 +503,7 @@ await response.body
 
 网络正文是可读字节流。通过 `const reader = body.getReader({ mode: "byob" })` 获取读取器，用 `await reader.read(new Uint8Array(4096))` 提供缓冲区，读取返回值里的 value。输入缓冲区的所有权可能已转移。指定 `{ min: 1024 }` 这类最小读取量时，最后一次读取可能同时返回 done 和未满的 value，应先处理剩余字节。锁定读取器后，如需换用其他读取方式，先调用 reader.releaseLock()。流的读取、取消和管道消费会反映到 bodyUsed。
 
-Web Streams 由随可执行文件内嵌的 [web-streams-polyfill 4.5.1](js/vendor/web-streams-polyfill/README.md) 提供。Gelato 额外提供 UTF-8 TextEncoderStream 和 TextDecoderStream，解码采用替换模式。暂不支持跨工作线程转交流、FormData 或 fetch 的 signal 选项。
+Web Streams 由随可执行文件内嵌的 [web-streams-polyfill 4.5.1](js/vendor/web-streams-polyfill/README.md) 提供。Gelato 额外提供 TextEncoderStream 和 TextDecoderStream。暂不支持跨工作线程转交流或 FormData。
 
 ### 按块读写
 
@@ -500,7 +519,9 @@ const tail = decoder.decode()
 if (tail) console.log(tail)
 ~~~
 
-提供 UTF-8 TextEncoder 和 TextDecoder。网络分块与字符或业务消息的边界可能不同。跨块解码时使用 stream 选项，最后再调用一次 decode()。
+TextEncoder 支持 UTF-8 和 `encodeInto()`。TextDecoder 支持 UTF-8、UTF-16LE、UTF-16BE、Windows-1252、`fatal` 和 `ignoreBOM`。网络分块与字符或业务消息的边界可能不同。跨块解码时使用 stream 选项，最后再调用一次 decode()。
+
+`fetch(url, {signal})` 支持 AbortSignal。取消会终止等待响应头的请求，响应头已到达时会中止仍在读取的响应流。`Request.clone()` 会跟随原请求的取消信号。
 
 Request 和 Response 的构造函数可接收 ReadableStream 或异步可迭代对象，块可以是字符串、ArrayBuffer 或类型化数组。下面的处理函数逐块产生响应。
 
@@ -601,7 +622,10 @@ python3 tests/development.py target/gelato -v
 python3 tests/react_vite.py target/gelato
 python3 tests/react_vite.py target/gelato --vite8
 python3 tests/react_cli.py target/gelato
+python3 tests/react_testing.py target/gelato --offline
 ~~~
+
+`react_testing.py` 在独立目录中只复制一个可执行文件，从锁文件安装依赖，交叉验证两种 DOM 与两种覆盖率提供方、阈值退出码、TS 和 TSX 源码定位及未导入的文件。首次单独运行时省略 `--offline`。CI 加 `--compare-node`，用 Node 独立运行同一份 Vitest，比较原始文件中的语句、函数和分支位置与命中次数。Gelato 进程的 PATH 始终为空。
 
 `react_cli.py` 在空 PATH 下从锁文件安装，执行类型检查、增量构建、引入类型错误并修复，检查生产预览的 gzip 内容、开发依赖预构建、热更新、Vitest 两种进程或线程模式、失败后重跑、信号退出、端口释放及终端模式恢复。传入 `--browser` 还会点击真实页面并检查两次更新后计数保持不变。
 

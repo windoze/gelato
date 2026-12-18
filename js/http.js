@@ -1,5 +1,7 @@
 ((encode, decode, send, listen, stop) => {
   "use strict"
+  const abortFetch = globalThis.__gelatoAbortFetch
+  delete globalThis.__gelatoAbortFetch
   const reloadTLS = globalThis.__gelatoReloadTLS
   delete globalThis.__gelatoReloadTLS
   const upgradeSocket = globalThis.__gelatoUpgrade
@@ -176,6 +178,8 @@
       if (!["follow", "manual", "error"].includes(redirect)) throw new TypeError("Invalid redirect mode")
       const http2 = init.http2 ?? source?.http2
       if (http2 !== undefined && typeof http2 !== "boolean") throw new TypeError("Invalid HTTP/2 option")
+      const parent = init.signal === undefined ? source?.signal : init.signal
+      const signal = AbortSignal.any(parent == null ? [] : [parent])
       const transfer = source && init.body == null
       const body = transfer ? read(source, false) : init.body
       if (body != null && (method === "GET" || method === "HEAD")) {
@@ -183,7 +187,7 @@
       }
       super(body, init.headers ?? source?.headers)
       if (transfer) read(source)
-      Object.assign(this, { method, url, redirect, http2, httpVersion: version ?? source?.httpVersion })
+      Object.assign(this, { method, url, redirect, http2, signal, httpVersion: version ?? source?.httpVersion })
       Object.freeze(this)
     }
     clone() { return new Request(this.url, { ...this, body: copyBody(this) }, this.httpVersion) }
@@ -222,22 +226,35 @@
 
   async function fetch(input, init) {
     const request = new Request(input, init)
+    const {signal} = request
+    signal.throwIfAborted()
+    const options = {
+      method: request.method, url: request.url.split("#", 1)[0],
+      fields: fieldsFrom(request.headers, true), ...outbound(request),
+      http2: request.http2 ?? null,
+      follow: request.redirect === "follow"
+    }
+    const cancel = () => abortFetch(options.id)
     let result
     try {
-      result = await send({
-        method: request.method, url: request.url.split("#", 1)[0],
-        fields: fieldsFrom(request.headers, true), ...outbound(request),
-        http2: request.http2 ?? null,
-        follow: request.redirect === "follow"
-      })
+      const pending = send(options)
+      signal.addEventListener("abort", cancel, {once:true})
+      result = await pending
     } catch (error) {
+      signal.throwIfAborted()
       throw new TypeError("fetch failed: " + (error?.message ?? error))
+    } finally {
+      signal.removeEventListener("abort", cancel)
+    }
+    if (signal.aborted) {
+      await streams.fromNative(result.source)?.cancel().catch(() => {})
+      throw signal.reason
     }
     if (request.redirect === "error" && redirectStatus(result.status)) {
       await streams.fromNative(result.source)?.cancel()
       throw new TypeError("Redirect not allowed")
     }
-    const body = streams.fromNative(result.source, result.prefetch)
+    const body = streams.fromNative(result.source, result.prefetch, signal)
     const { status, statusText } = result
     return new Response(body, { status, statusText, headers: headersFrom(result.fields) }, result)
   }

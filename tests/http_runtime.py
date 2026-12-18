@@ -87,6 +87,63 @@ class HttpTests(unittest.TestCase):
             *["TypeError"] * 4, "RangeError", "TypeError", "TypeError",
         ])
 
+    def test_abort_before_headers_and_during_body(self):
+        class SlowOrigin(Origin):
+            def do_GET(self):
+                self.close_connection = True
+                if self.path == "/body":
+                    self.send_response(200)
+                    self.send_header("Content-Length", "100000")
+                    self.end_headers()
+                    self.wfile.write(b"a")
+                # Do not finish the response. A cancelled client must close
+                # the socket without waiting for more data or a server timeout.
+                self.connection.settimeout(9)
+                try:
+                    self.connection.recv(1)
+                except OSError:
+                    pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), SlowOrigin) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                lines, _ = self.invoke("""
+                    import assert from "node:assert/strict"
+                    import http from "node:http"
+                    const url = Gelato.args[0]
+                    const early = new AbortController()
+                    const req = new Request(url, {signal:early.signal}).clone()
+                    assert.notEqual(req.signal, early.signal)
+                    const first = fetch(req)
+                    early.abort(new Error("early"))
+                    assert.equal(req.signal.reason, early.signal.reason)
+                    await assert.rejects(first, e => e === early.signal.reason)
+                    await assert.rejects(fetch(req), e => e === early.signal.reason)
+                    await assert.rejects(fetch(url, {signal:AbortSignal.timeout(100)}), {name:"TimeoutError"})
+                    const controller = new AbortController()
+                    const response = await fetch(url + "/body", {signal:controller.signal})
+                    const reader = response.body.getReader()
+                    assert.equal((await reader.read()).value[0], 97)
+                    const pending = reader.read()
+                    controller.abort()
+                    await assert.rejects(pending, e => e === controller.signal.reason)
+                    const agent = new http.Agent()
+                    const signal = new AbortController().signal
+                    const error = await new Promise(resolve => {
+                      const request = http.get(url, {agent, signal})
+                      request.on("error", resolve)
+                      setTimeout(() => agent.destroy(), 100)
+                    })
+                    assert.equal(error.name, "AbortError")
+                    assert(!signal.aborted)
+                    console.log("cancelled")
+                """, f"http://127.0.0.1:{server.server_port}")
+                self.assertEqual(lines, ["cancelled"])
+            finally:
+                server.shutdown()
+                thread.join()
+
     def test_fetch_from_python(self):
         with ThreadingHTTPServer(("127.0.0.1", 0), Origin) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)

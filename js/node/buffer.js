@@ -138,6 +138,29 @@ export class Blob {
     return new ReadableStream({start(c){c.enqueue(value);c.close()}})
   }
 }
+export class File extends Blob {
+  constructor(parts, name, options = {}) {
+    if (arguments.length < 2) throw new TypeError("Expected file parts and name")
+    super(Array.from(parts), options)
+    Object.defineProperties(this,{
+      name: {value:String(name).toWellFormed(),enumerable:true},
+      lastModified: {value:Math.trunc(Number(options.lastModified ?? Date.now())),enumerable:true}
+    })
+  }
+  get [Symbol.toStringTag]() { return "File" }
+}
 globalThis.Blob??=Blob
+globalThis.File??=File
 
-export default {Blob,Buffer,SlowBuffer,atob,btoa,constants}
+function asBytes(value) {
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+  if (value instanceof ArrayBuffer || value instanceof SharedArrayBuffer) return new Uint8Array(value)
+  throw new TypeError("Expected an ArrayBuffer or view")
+}
+export const isAscii = value => asBytes(value).every(byte => byte < 128)
+export function isUtf8(value) {
+  const bytes = asBytes(value)
+  try { new TextDecoder("utf-8", {fatal:true}).decode(bytes); return true }
+  catch { return false }
+}
+export default {isAscii,isUtf8,Blob,File,Buffer,SlowBuffer,atob,btoa,constants}

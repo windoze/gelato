@@ -19,6 +19,7 @@ class EventDriver(
     private val addons: JsFunction
 ) :
     Closeable {
+    val inspector = InspectorQueue()
     private val active = HashMap<Int, Timer>()
     private val unreferenced = HashMap<Int, Boolean>()
     private val ready = Channel<Notification>(Long.MAX_VALUE)
@@ -76,10 +77,11 @@ class EventDriver(
             if (control?.stopped?.load() == Some(true)) return
             if (hasAddons()) addons.call().close()
             val tasks = js.pump()
+            val moreMessages = inspector.pump(js)
             if (entry.state == JsPromiseState.Rejected) entry.result()
             checkRejections(js)
             val background = js.hasPendingBackgroundTasks
-            if (tasks > 0) {
+            if (moreMessages || tasks > 0) {
                 delay = 1L
                 yieldCoroutine()
                 continue
@@ -138,6 +140,7 @@ class EventDriver(
         }
         active.clear()
         ready.close()
+        inspector.close()
         addons.close()
         closeAddons()
     }

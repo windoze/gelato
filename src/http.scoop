@@ -59,6 +59,11 @@ fun installHttp(js: JsRuntime, client: FetchClient) {
         .registerFunction("__gelatoFetch") { args ->
             args[0].asObject().use { request -> client.fetch(request) }
         }
+    js
+        .registerFunction("__gelatoAbortFetch") { args ->
+            client.cancel(args[0].asInt())
+            JsValue.Undefined
+        }
     js.eval(includeStr("../js/events.js"), "gelato:events").close()
     js.eval(includeStr("../js/abort.js"), "gelato:abort").close()
     js

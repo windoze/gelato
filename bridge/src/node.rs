@@ -40,7 +40,8 @@ macro_rules! builtin_modules {
     }
 }
 builtin_modules! {
-   "console"=>"console","vm"=>"vm","tty"=>"tty","async_hooks"=>"async-hooks","zlib"=>"zlib","readline"=>"readline","dns"=>"dns","constants"=>"constants","diagnostics_channel"=>"diagnostics-channel",
+    "inspector"=>"inspector","inspector/promises"=>"inspector-promises","stream/web"=>"stream-web",
+    "console"=>"console","vm"=>"vm","tty"=>"tty","async_hooks"=>"async-hooks","zlib"=>"zlib","readline"=>"readline","dns"=>"dns","constants"=>"constants","diagnostics_channel"=>"diagnostics-channel",
     "worker_threads"=>"worker-threads","v8"=>"v8","net"=>"net","tls"=>"tls","assert"=>"assert","assert/strict"=>"strict","buffer"=>"buffer","events"=>"events",
     "fs"=>"fs","fs/promises"=>"fs-promises","os"=>"os","util"=>"util","util/types"=>"types",
     "crypto"=>"crypto","timers"=>"timers","timers/promises"=>"timers-promises","querystring"=>"querystring",
@@ -80,6 +81,11 @@ fn system() -> Value {
             "SIGTERM":libc::SIGTERM,"SIGKILL":libc::SIGKILL,"SIGABRT":libc::SIGABRT,
             "SIGUSR1":libc::SIGUSR1,"SIGUSR2":libc::SIGUSR2,"SIGWINCH":libc::SIGWINCH,
             "SIGPIPE":libc::SIGPIPE,"SIGSTOP":libc::SIGSTOP,"SIGCONT":libc::SIGCONT});
+        let pages = libc::sysconf(libc::_SC_PHYS_PAGES);
+        let size = libc::sysconf(libc::_SC_PAGESIZE);
+        if pages > 0 && size > 0 {
+            info["totalmem"] = json!(pages as u64 * size as u64);
+        }
         info["ppid"] = json!(libc::getppid());
         info["uid"] = json!(libc::getuid());
         info["gid"] = json!(libc::getgid());

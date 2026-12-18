@@ -1,0 +1,10 @@
+export const {ReadableStream, ReadableStreamDefaultReader, ReadableStreamBYOBReader,
+ ReadableStreamDefaultController, ReadableByteStreamController, ReadableStreamBYOBRequest,
+ WritableStream, WritableStreamDefaultWriter, WritableStreamDefaultController,
+ TransformStream, TransformStreamDefaultController, ByteLengthQueuingStrategy,
+ CountQueuingStrategy, TextEncoderStream, TextDecoderStream} = globalThis
+export default {ReadableStream, ReadableStreamDefaultReader, ReadableStreamBYOBReader,
+ ReadableStreamDefaultController, ReadableByteStreamController, ReadableStreamBYOBRequest,
+ WritableStream, WritableStreamDefaultWriter, WritableStreamDefaultController,
+ TransformStream, TransformStreamDefaultController, ByteLengthQueuingStrategy,
+ CountQueuingStrategy, TextEncoderStream, TextDecoderStream}

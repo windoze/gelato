@@ -72,7 +72,13 @@ export function format({ dir, root, base, name = "", ext = "" }) {
   const file = base || name + (ext && !ext.startsWith(".") ? "." : "") + ext
   return dir || root ? join(dir || root, file) : file
 }
-export const posix={sep, delimiter, isAbsolute, normalize, join, resolve, relative, dirname, basename, extname, parse, format}
+export function toNamespacedPath(value) {
+  if (sep === '/' || typeof value !== 'string' || !value) return value
+  const full = resolve(value)
+  if (/^[a-z]:\\/i.test(full)) return '\\\\?\\' + full
+  return /^\\\\[^?.]/.test(full) ? '\\\\?\\UNC\\' + full.slice(2) : value
+}
+export const posix={toNamespacedPath,sep, delimiter, isAbsolute, normalize, join, resolve, relative, dirname, basename, extname, parse, format}
 
 export const win32={...posix,sep:"\\",delimiter:";",
   isAbsolute:p=>/^(?:[A-Za-z]:[\\/]|[\\/])/.test(p),

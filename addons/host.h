@@ -13,6 +13,7 @@
 #include <thread>
 
 namespace gelato {
+void setImportMeta(const v8::FunctionCallbackInfo<v8::Value>&);
 void memoryUsage(const v8::FunctionCallbackInfo<v8::Value>&);
 void compileScript(const v8::FunctionCallbackInfo<v8::Value>&);
 void createContext(const v8::FunctionCallbackInfo<v8::Value>&);

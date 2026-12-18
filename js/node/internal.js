@@ -1,3 +1,5 @@
+export const inspectMessage = globalThis.__gelatoInspector
+delete globalThis.__gelatoInspector
 const invoke = globalThis.__gelatoNode
 delete globalThis.__gelatoNode
 

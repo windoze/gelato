@@ -193,6 +193,7 @@ fun execute(
 }
 
 private fun bootstrap(js: JsRuntime, driver: EventDriver, args: Array<String>) {
+    driver.inspector.install(js)
     js
         .registerBinaryFunction("__gelatoWrite") { stderr, text ->
             val output = if (stderr.asBoolean()) standardError else standardOutput

@@ -26,6 +26,199 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(r.returncode, code, r.stderr + r.stdout)
             self.assertEqual(r.stdout.strip(), expected, r.stderr)
 
+    def test_inspector_sessions(self):
+        self.run_js("""
+            import inspector from "node:inspector"
+            import {Session} from "node:inspector/promises"
+            const session = new inspector.Session()
+            assert.equal(inspector.url(), undefined)
+            assert.throws(() => session.post("Runtime.enable"), {code:"ERR_INSPECTOR_NOT_CONNECTED"})
+            session.connect()
+            assert.throws(() => session.connect(), {code:"ERR_INSPECTOR_ALREADY_CONNECTED"})
+            const result = await new Promise((resolve, reject) => {
+              session.post("Runtime.evaluate", {expression:"21 * 2"}, (error, reply) =>
+                error ? reject(error) : resolve(reply.result.value))
+            })
+            assert.equal(result, 42)
+            const pending = new Promise(resolve => session.post("Runtime.enable", resolve))
+            session.disconnect()
+            assert.equal((await pending).code, "ERR_INSPECTOR_CLOSED")
+            const next = new Session()
+            next.connect()
+            const messages = []
+            next.on("inspectorNotification", msg => messages.push(msg.method))
+            let context
+            next.on("Runtime.executionContextCreated", msg => context = msg.params.context)
+            await next.post("Runtime.enable")
+            assert(messages.includes("Runtime.executionContextCreated"))
+            assert(context.id > 0)
+            await assert.rejects(next.post("Unknown.noSuchMethod"), {code:"ERR_INSPECTOR_COMMAND"})
+            const values = await Promise.all(Array.from({length:80}, (_, i) =>
+              next.post("Runtime.evaluate", {expression:String(i)})))
+            assert(values.every((v, i) => v.result.value === i))
+            next.disconnect()
+            next.disconnect()
+            console.log("ok")
+        """)
+
+    def test_inspector_precise_coverage(self):
+        self.run_js("""
+            import {Session} from "node:inspector/promises"
+            import {Script} from "node:vm"
+            import {pathToFileURL} from "node:url"
+            const session = new Session()
+            session.connect()
+            const scripts = new Map()
+            session.on("Debugger.scriptParsed", ({params}) => scripts.set(params.url, params.scriptId))
+            await session.post("Debugger.enable")
+            await session.post("Profiler.enable")
+            await session.post("Profiler.startPreciseCoverage", {callCount:true, detailed:true})
+            const filename = process.cwd() + "/测试 #1.js"
+            const call = new Script("(function used(){})", {filename}).runInThisContext()
+            call()
+            call()
+            async function hits() {
+              const {result} = await session.post("Profiler.takePreciseCoverage")
+              const script = result.find(item => item.url === pathToFileURL(filename).href)
+              return script?.functions.find(f => f.functionName === "used")?.ranges[0].count ?? 0
+            }
+            assert.equal(await hits(), 2)
+            const scriptId = scripts.get(pathToFileURL(filename).href)
+            assert(scriptId)
+            const source = await session.post("Debugger.getScriptSource", {scriptId})
+            assert.equal(source.scriptSource, "(function used(){})")
+            assert.equal(await hits(), 0)
+            call()
+            assert.equal(await hits(), 1)
+            await session.post("Profiler.stopPreciseCoverage")
+            await session.post("Profiler.disable")
+            await session.post("Debugger.disable")
+            session.disconnect()
+            console.log("ok")
+        """)
+
+    def test_module_metadata_and_vm_global(self):
+        self.run_js("""
+            import vm from "node:vm"
+            import {createRequire} from "node:module"
+            import {fileURLToPath, pathToFileURL} from "node:url"
+            import metadata from "./child.mjs"
+            assert.equal(import.meta.main, true)
+            assert.equal(metadata.main, false)
+            assert.equal(import.meta.filename, fileURLToPath(import.meta.url))
+            assert.equal(import.meta.dirname, process.cwd())
+            assert.equal(import.meta.resolve("./child.mjs"), metadata.url)
+            assert.equal(metadata.resolve("fs"), "node:fs")
+            const require = createRequire(import.meta.url)
+            assert.equal(require.extensions, require("node:module")._extensions)
+            require.extensions[".css"] = (m, file) => {m.exports = pathToFileURL(file).href}
+            assert.equal(require("./a.css"), import.meta.resolve("./a.css"))
+            const global = vm.createContext(vm.constants.DONT_CONTEXTIFY)
+            global.data = 3
+            assert(vm.isContext(global))
+            assert.equal(vm.runInContext("globalThis", global), global)
+            assert.equal(vm.runInContext("data += 4", global), 7)
+            assert.equal(global.data, 7)
+            assert.notEqual(global.Array, Array)
+            console.log("ok")
+        """, files={"child.mjs": "export default import.meta", "a.css": "body {}"})
+
+    def test_web_encoding_and_file(self):
+        self.run_js("""
+            import {isAscii, isUtf8, File} from "node:buffer"
+            import web from "node:stream/web"
+            assert.equal(web.ReadableStream, ReadableStream)
+            assert.equal(web.TextDecoderStream, TextDecoderStream)
+            const dst = new Uint8Array(6)
+            const enc = new TextEncoder()
+            assert.deepEqual(enc.encodeInto("a🍨b",dst.subarray(1,5)), {read:1,written:1})
+            assert.deepEqual(enc.encodeInto("a🍨b",dst.subarray(1)), {read:3,written:5})
+            assert.equal(new TextDecoder().decode(dst.subarray(1)), "a🍨")
+            assert(isAscii(dst.subarray(0,2)))
+            assert(!isAscii(dst))
+            assert(isUtf8(dst))
+            assert(!isUtf8(dst.subarray(0,4)))
+            const dec = new TextDecoder("utf8",{fatal:true})
+            assert.equal(dec.decode(dst.subarray(2,4),{stream:true}),"")
+            assert.equal(dec.decode(dst.subarray(4)),"🍨")
+            for (const bad of [[0xed,0xa0,0x80],[0xc0,0xaf],[0xf4,0x90,0x80,0x80],[0xe1]]) {
+              assert.throws(() => dec.decode(Uint8Array.from(bad)), TypeError)
+            }
+            const le = new TextDecoder("utf-16le",{fatal:true})
+            const u = Uint8Array.of(0xff,0xfe,0x3c,0xd8,0x68,0xdf)
+            for (const b of u.subarray(0,5)) assert.equal(le.decode(Uint8Array.of(b), {stream:true}), "")
+            assert.equal(le.decode(u.subarray(5)), "🍨")
+            assert.equal(new TextDecoder("utf-16be").decode(Uint8Array.of(0,65)), "A")
+            assert.equal(new TextDecoder("latin1").decode(Uint8Array.of(0x80)), "€")
+            const f = new File(["a", Uint8Array.of(98)],"图片",{lastModified:42})
+            assert(f instanceof Blob && f instanceof globalThis.File)
+            assert.equal(f.lastModified,42)
+            assert.equal(f.name,"图片")
+            assert.equal(await f.text(),"ab")
+            console.log("ok")
+        """)
+
+    def test_clone_and_transfer(self):
+        self.run_js("""
+            const data = Uint8Array.of(1,2,3)
+            const obj = {data, index:new Map([["key", data]])}
+            obj.obj = obj
+            const transfer = [data.buffer]
+            assert.throws(() => structuredClone(()=>{}, {transfer}), {name:"DataCloneError"})
+            assert.throws(() => structuredClone(obj, {transfer:transfer.concat(transfer)}), {name:"DataCloneError"})
+            assert.equal(data[0],1)
+            const copy = structuredClone(obj, {transfer})
+            assert.equal(data.byteLength,0)
+            assert.equal(copy.data[1],2)
+            assert.equal(copy.data,copy.index.get("key"))
+            assert.equal(copy,copy.obj)
+            console.log("ok")
+        """)
+
+    def test_observers_and_diagnostics(self):
+        self.run_js("""
+            import {performance,PerformanceObserver,PerformanceMeasure} from "node:perf_hooks"
+            import {tracingChannel} from "node:diagnostics_channel"
+            import {AsyncLocalStorage} from "node:async_hooks"
+            import {Agent,globalAgent} from "node:http"
+            import https from "node:https"
+            performance.mark("a", {startTime:4})
+            const delivered = new Promise(resolve => {
+              new PerformanceObserver((list, observer) => {
+                observer.disconnect()
+                resolve(list.getEntries().map(item => item.entryType))
+              }).observe({entryTypes:["measure","mark"]})
+            })
+            performance.mark("b", {startTime:11})
+            const m = performance.measure("elapsed","a","b")
+            assert(m instanceof PerformanceMeasure)
+            assert.equal(m.duration,7)
+            assert.deepEqual(await delivered, ["measure","mark"])
+            assert.equal(performance.getEntriesByName("elapsed")[0], m)
+            performance.clearMarks()
+            performance.clearMeasures("elapsed")
+            assert.equal(performance.getEntries().length,0)
+            const store = new AsyncLocalStorage()
+            const trace = tracingChannel("test")
+            const seen = []
+            const handlers = {start: () => seen.push("start"), end: () => seen.push("end"),
+                              asyncEnd: ctx => seen.push(ctx.result), error: ctx => seen.push(ctx.error.message)}
+            trace.subscribe(handlers)
+            trace.start.bindStore(store, ctx => ctx.name)
+            assert.equal(await trace.tracePromise(async () => store.getStore(), {name:"gelato"}), "gelato")
+            assert.throws(() => trace.traceSync(() => {throw Error("oops")}), /oops/)
+            assert.deepEqual(seen, ["start","end","gelato","start","oops","end"])
+            assert.equal(store.getStore(), undefined)
+            trace.start.unbindStore(store)
+            assert(trace.unsubscribe(handlers))
+            assert(!trace.hasSubscribers)
+            assert(globalAgent instanceof Agent)
+            assert(https.globalAgent instanceof Agent)
+            assert.equal(new https.Agent().defaultPort,443)
+            assert.equal(new Agent().getName({host:"example", port:80}), "example:80:")
+            console.log("ok")
+        """)
+
     def test_event_dispatch(self):
         self.run_js("""
             import {once} from "node:events"

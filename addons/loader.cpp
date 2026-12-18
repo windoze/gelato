@@ -106,6 +106,7 @@ extern "C" int gelato_addons_install() {
   v8::HandleScope handles(i);
   auto ctx = i->GetCurrentContext();
   for (auto [name, fn] : {std::pair{"__gelatoNativeLoad", &load},
+                          std::pair{"__gelatoSetImportMeta", &setImportMeta},
                           std::pair{"__gelatoMemoryUsage", &memoryUsage},
                           std::pair{"__gelatoCompileScript", &compileScript},
                           std::pair{"__gelatoCreateContext", &createContext},

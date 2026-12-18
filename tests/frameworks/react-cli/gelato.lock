@@ -6,10 +6,16 @@
       "react-dom": "18.3.1"
     },
     "devDependencies": {
+      "@testing-library/dom": "10.4.1",
+      "@testing-library/react": "16.3.0",
       "@types/node": "22.15.30",
       "@types/react": "18.3.33",
       "@types/react-dom": "18.3.7",
       "@vitejs/plugin-react": "^6.0.0",
+      "@vitest/coverage-istanbul": "5.1.2",
+      "@vitest/coverage-v8": "5.1.2",
+      "happy-dom": "20.0.11",
+      "jsdom": "27.4.0",
       "typescript": "5.9.3",
       "vite": "8.4.4",
       "vitest": "5.1.2"
@@ -18,10 +24,38 @@
     "peerDependencies": {}
   },
   "resolutions": {
+    "@acemir/cssom@^0.9.28": "@acemir/cssom@0.9.33",
+    "@asamuzakjp/css-color@^4.1.1": "@asamuzakjp/css-color@4.1.2",
+    "@asamuzakjp/dom-selector@^6.7.6": "@asamuzakjp/dom-selector@6.8.1",
+    "@asamuzakjp/nwsapi@^2.3.9": "@asamuzakjp/nwsapi@2.3.9",
+    "@babel/code-frame@^7.10.4": "@babel/code-frame@7.29.20",
+    "@babel/helper-string-parser@^7.29.20": "@babel/helper-string-parser@7.29.20",
+    "@babel/helper-validator-identifier@^7.29.20": "@babel/helper-validator-identifier@7.29.20",
+    "@babel/parser@^7.29.7": "@babel/parser@7.29.21",
+    "@babel/runtime@^7.12.5": "@babel/runtime@7.29.20",
+    "@babel/types@^7.29.20": "@babel/types@7.29.20",
+    "@babel/types@^7.29.7": "@babel/types@7.29.20",
+    "@bcoe/v8-coverage@^1.0.2": "@bcoe/v8-coverage@1.0.2",
+    "@csstools/color-helpers@^6.1.3": "@csstools/color-helpers@6.1.3",
+    "@csstools/css-calc@^3.0.0": "@csstools/css-calc@3.4.4",
+    "@csstools/css-calc@^3.4.4": "@csstools/css-calc@3.4.4",
+    "@csstools/css-color-parser@^4.0.1": "@csstools/css-color-parser@4.2.8",
+    "@csstools/css-parser-algorithms@^4.0.0": "@csstools/css-parser-algorithms@4.0.3",
+    "@csstools/css-parser-algorithms@^4.0.3": "@csstools/css-parser-algorithms@4.0.3",
+    "@csstools/css-syntax-patches-for-csstree@^1.0.21": "@csstools/css-syntax-patches-for-csstree@1.1.17",
+    "@csstools/css-tokenizer@^4.0.0": "@csstools/css-tokenizer@4.0.3",
+    "@csstools/css-tokenizer@^4.0.3": "@csstools/css-tokenizer@4.0.3",
+    "@exodus/bytes@^1.6.0": "@exodus/bytes@1.16.0",
+    "@istanbuljs/schema@^0.1.6": "@istanbuljs/schema@0.1.6",
+    "@jridgewell/gen-mapping@^0.3.5": "@jridgewell/gen-mapping@0.3.13",
+    "@jridgewell/remapping@^2.3.5": "@jridgewell/remapping@2.3.5",
     "@jridgewell/resolve-uri@^3.1.0": "@jridgewell/resolve-uri@3.1.3",
     "@jridgewell/sourcemap-codec@^1.4.14": "@jridgewell/sourcemap-codec@1.6.0",
+    "@jridgewell/sourcemap-codec@^1.5.0": "@jridgewell/sourcemap-codec@1.6.0",
     "@jridgewell/sourcemap-codec@^1.6.0": "@jridgewell/sourcemap-codec@1.6.0",
     "@jridgewell/trace-mapping@0.3.31": "@jridgewell/trace-mapping@0.3.31",
+    "@jridgewell/trace-mapping@^0.3.24": "@jridgewell/trace-mapping@0.3.31",
+    "@jridgewell/trace-mapping@^0.3.31": "@jridgewell/trace-mapping@0.3.31",
     "@oxc-project/types@0.163.0": "@oxc-project/types@0.163.0",
     "@oxc-project/types@=0.163.0": "@oxc-project/types@0.163.0",
     "@rolldown/binding-android-arm-eabi@1.5.1": "@rolldown/binding-android-arm-eabi@1.5.1",
@@ -42,27 +76,64 @@
     "@rolldown/binding-win32-x64-msvc@1.5.1": "@rolldown/binding-win32-x64-msvc@1.5.1",
     "@rolldown/pluginutils@^1.0.0": "@rolldown/pluginutils@1.1.2",
     "@rolldown/pluginutils@^1.1.1": "@rolldown/pluginutils@1.1.2",
+    "@testing-library/dom@10.4.1": "@testing-library/dom@10.4.1",
+    "@testing-library/dom@^10.0.0": "@testing-library/dom@10.4.2",
+    "@testing-library/react@16.3.0": "@testing-library/react@16.3.0",
+    "@types/aria-query@^5.0.1": "@types/aria-query@5.0.4",
     "@types/chai@^5.2.2": "@types/chai@5.2.3",
     "@types/deep-eql@*": "@types/deep-eql@4.0.2",
     "@types/estree@^1.0.0": "@types/estree@1.0.11",
     "@types/node@22.15.30": "@types/node@22.15.30",
+    "@types/node@^20.0.0": "@types/node@20.19.43",
     "@types/prop-types@*": "@types/prop-types@15.7.15",
     "@types/react-dom@18.3.7": "@types/react-dom@18.3.7",
     "@types/react@18.3.33": "@types/react@18.3.33",
     "@types/react@^18.0.0": "@types/react@18.3.33",
+    "@types/whatwg-mimetype@^3.0.2": "@types/whatwg-mimetype@3.0.2",
     "@vitejs/plugin-react@^6.0.0": "@vitejs/plugin-react@6.3.1",
+    "@vitest/coverage-istanbul@5.1.2": "@vitest/coverage-istanbul@5.1.2",
+    "@vitest/coverage-v8@5.1.2": "@vitest/coverage-v8@5.1.2",
+    "@vitest/istanbul-lib-coverage@2.2.0": "@vitest/istanbul-lib-coverage@2.2.0",
+    "@vitest/istanbul-lib-coverage@^2.1.1": "@vitest/istanbul-lib-coverage@2.2.0",
+    "@vitest/istanbul-lib-instrument@^2.1.1": "@vitest/istanbul-lib-instrument@2.2.0",
+    "@vitest/istanbul-lib-report@^2.1.1": "@vitest/istanbul-lib-report@2.2.0",
+    "@vitest/istanbul-lib-source-maps@^2.1.1": "@vitest/istanbul-lib-source-maps@2.2.0",
     "@vitest/mocker@5.1.2": "@vitest/mocker@5.1.2",
     "@vitest/spy@5.1.2": "@vitest/spy@5.1.2",
+    "agent-base@^7.1.0": "agent-base@7.1.4",
+    "agent-base@^7.1.2": "agent-base@7.1.4",
+    "ansi-regex@^5.0.1": "ansi-regex@5.0.1",
+    "ansi-styles@^5.0.0": "ansi-styles@5.2.0",
+    "aria-query@5.3.0": "aria-query@5.3.0",
     "assertion-error@^2.0.1": "assertion-error@2.0.1",
+    "ast-v8-to-istanbul@^1.0.8": "ast-v8-to-istanbul@1.1.1",
+    "bidi-js@^1.0.3": "bidi-js@1.1.0",
     "chai@^6.3.0": "chai@6.3.0",
+    "css-tree@^3.1.0": "css-tree@3.2.1",
+    "cssstyle@^5.3.4": "cssstyle@5.3.7",
     "csstype@^3.2.2": "csstype@3.2.4",
+    "data-urls@^6.0.0": "data-urls@6.0.1",
+    "debug@4": "debug@4.4.3",
+    "debug@^4.3.4": "debug@4.4.3",
+    "decimal.js@^10.6.0": "decimal.js@10.6.0",
+    "dequal@^2.0.3": "dequal@2.0.3",
     "detect-libc@^2.0.3": "detect-libc@2.1.2",
+    "dom-accessibility-api@^0.5.9": "dom-accessibility-api@0.5.16",
+    "entities@^9.0.0": "entities@9.0.0",
     "es-module-lexer@^2.3.2": "es-module-lexer@2.3.2",
     "estree-walker@^3.0.3": "estree-walker@3.0.3",
     "expect-type@^1.4.0": "expect-type@1.4.0",
     "fdir@^6.5.0": "fdir@6.5.0",
     "fsevents@~2.3.3": "fsevents@2.3.3",
+    "happy-dom@20.0.11": "happy-dom@20.0.11",
+    "html-encoding-sniffer@^6.0.0": "html-encoding-sniffer@6.0.0",
+    "http-proxy-agent@^7.0.2": "http-proxy-agent@7.0.2",
+    "https-proxy-agent@^7.0.6": "https-proxy-agent@7.0.6",
+    "is-potential-custom-element-name@^1.0.1": "is-potential-custom-element-name@1.0.1",
+    "js-tokens@^10.0.2": "js-tokens@10.0.3",
     "js-tokens@^3.0.0 || ^4.0.0": "js-tokens@4.0.0",
+    "js-tokens@^4.0.0": "js-tokens@4.0.0",
+    "jsdom@27.4.0": "jsdom@27.4.0",
     "lightningcss-android-arm64@1.33.0": "lightningcss-android-arm64@1.33.0",
     "lightningcss-darwin-arm64@1.33.0": "lightningcss-darwin-arm64@1.33.0",
     "lightningcss-darwin-x64@1.33.0": "lightningcss-darwin-x64@1.33.0",
@@ -76,33 +147,243 @@
     "lightningcss-win32-x64-msvc@1.33.0": "lightningcss-win32-x64-msvc@1.33.0",
     "lightningcss@^1.33.0": "lightningcss@1.33.0",
     "loose-envify@^1.1.0": "loose-envify@1.4.0",
+    "lru-cache@^11.2.4": "lru-cache@11.6.1",
+    "lru-cache@^11.2.5": "lru-cache@11.6.1",
+    "lru-cache@^11.2.6": "lru-cache@11.6.1",
+    "lz-string@^1.5.0": "lz-string@1.5.0",
     "magic-string@^1.4.5": "magic-string@1.5.1",
+    "magicast@^0.5.5": "magicast@0.5.5",
+    "mdn-data@2.27.1": "mdn-data@2.27.1",
+    "ms@^2.1.3": "ms@2.1.3",
     "nanoid@^3.3.20": "nanoid@3.3.20",
     "napi-windows-process-start-time@^0.1.0": "napi-windows-process-start-time@0.1.0",
     "obug@^3.0.0": "obug@3.0.0",
+    "parse5@^8.0.0": "parse5@8.1.1",
+    "picocolors@1.1.1": "picocolors@1.1.1",
     "picocolors@^1.1.1": "picocolors@1.1.1",
     "picomatch@^4.0.4": "picomatch@4.0.7",
     "picomatch@^4.0.7": "picomatch@4.0.7",
     "postcss@^8.5.35": "postcss@8.5.35",
+    "pretty-format@^27.0.2": "pretty-format@27.5.1",
+    "punycode@^2.3.1": "punycode@2.3.1",
     "react-dom@18.3.1": "react-dom@18.3.1",
+    "react-dom@^18.0.0 || ^19.0.0": "react-dom@19.3.1",
+    "react-is@^17.0.1": "react-is@17.0.2",
     "react@18.3.1": "react@18.3.1",
+    "react@^18.0.0 || ^19.0.0": "react@19.3.1",
     "react@^18.3.1": "react@18.3.1",
+    "react@^19.3.1": "react@19.3.1",
+    "require-from-string@^2.0.2": "require-from-string@2.0.2",
+    "rolldown@^1.0.0": "rolldown@1.5.1",
     "rolldown@~1.5.0": "rolldown@1.5.1",
+    "saxes@^6.0.0": "saxes@6.0.0",
     "scheduler@^0.23.2": "scheduler@0.23.2",
+    "scheduler@^0.28.0": "scheduler@0.28.0",
+    "source-map-js@^1.2.1": "source-map-js@1.3.0",
     "source-map-js@^1.3.0": "source-map-js@1.3.0",
     "std-env@^4.3.0": "std-env@4.3.0",
+    "symbol-tree@^3.2.4": "symbol-tree@3.2.4",
     "tinybench@^6.2.3": "tinybench@6.2.5",
     "tinyexec@^1.3.1": "tinyexec@1.5.1",
     "tinyglobby@^0.2.17": "tinyglobby@0.2.17",
+    "tinyrainbow@^3.2.0": "tinyrainbow@3.2.1",
+    "tldts-core@^7.6.9": "tldts-core@7.6.9",
+    "tldts@^7.0.5": "tldts@7.6.9",
+    "tough-cookie@^6.0.0": "tough-cookie@6.1.1",
+    "tr46@^6.0.0": "tr46@6.0.0",
     "typescript@5.9.3": "typescript@5.9.3",
     "undici-types@~6.21.0": "undici-types@6.21.0",
     "vite@8.4.4": "vite@8.4.4",
     "vite@^6.4.0 || ^7.0.0 || ^8.0.0": "vite@8.4.4",
     "vite@^8.0.0": "vite@8.4.4",
     "vitest@5.1.2": "vitest@5.1.2",
-    "why-is-node-running@3.2.1": "why-is-node-running@3.2.1"
+    "w3c-xmlserializer@^5.0.0": "w3c-xmlserializer@5.0.0",
+    "webidl-conversions@^8.0.0": "webidl-conversions@8.0.1",
+    "whatwg-mimetype@^3.0.0": "whatwg-mimetype@3.0.0",
+    "whatwg-mimetype@^4.0.0": "whatwg-mimetype@4.0.0",
+    "whatwg-mimetype@^5.0.0": "whatwg-mimetype@5.0.0",
+    "whatwg-url@^15.1.0": "whatwg-url@15.1.0",
+    "why-is-node-running@3.2.1": "why-is-node-running@3.2.1",
+    "ws@^8.18.3": "ws@8.23.4",
+    "xml-name-validator@^5.0.0": "xml-name-validator@5.0.0",
+    "xmlchars@^2.2.0": "xmlchars@2.2.0"
   },
   "packages": {
+    "@acemir/cssom@0.9.33": {
+      "name": "@acemir/cssom",
+      "version": "0.9.33",
+      "resolved": "https://registry.npmjs.org/@acemir/cssom/-/cssom-0.9.33.tgz",
+      "integrity": "sha512-52IMmrBsIsDZLp/KFM+KmaMLJ8GTj113K+iFGFCoOjstZSZbsAxMJE8KYtwao7bz1LsEG810ts1m5wvkVEqPlg=="
+    },
+    "@asamuzakjp/css-color@4.1.2": {
+      "name": "@asamuzakjp/css-color",
+      "version": "4.1.2",
+      "resolved": "https://registry.npmjs.org/@asamuzakjp/css-color/-/css-color-4.1.2.tgz",
+      "integrity": "sha512-NfBUvBaYgKIuq6E/RBLY1m0IohzNHAYyaJGuTK79Z23uNwmz2jl1mPsC5ZxCCxylinKhT1Amn5oNTlx1wN8cQg==",
+      "dependencies": {
+        "@csstools/css-calc": "^3.0.0",
+        "@csstools/css-color-parser": "^4.0.1",
+        "@csstools/css-parser-algorithms": "^4.0.0",
+        "@csstools/css-tokenizer": "^4.0.0",
+        "lru-cache": "^11.2.5"
+      }
+    },
+    "@asamuzakjp/dom-selector@6.8.1": {
+      "name": "@asamuzakjp/dom-selector",
+      "version": "6.8.1",
+      "resolved": "https://registry.npmjs.org/@asamuzakjp/dom-selector/-/dom-selector-6.8.1.tgz",
+      "integrity": "sha512-MvRz1nCqW0fsy8Qz4dnLIvhOlMzqDVBabZx6lH+YywFDdjXhMY37SmpV1XFX3JzG5GWHn63j6HX6QPr3lZXHvQ==",
+      "dependencies": {
+        "@asamuzakjp/nwsapi": "^2.3.9",
+        "bidi-js": "^1.0.3",
+        "css-tree": "^3.1.0",
+        "is-potential-custom-element-name": "^1.0.1",
+        "lru-cache": "^11.2.6"
+      }
+    },
+    "@asamuzakjp/nwsapi@2.3.9": {
+      "name": "@asamuzakjp/nwsapi",
+      "version": "2.3.9",
+      "resolved": "https://registry.npmjs.org/@asamuzakjp/nwsapi/-/nwsapi-2.3.9.tgz",
+      "integrity": "sha512-n8GuYSrI9bF7FFZ/SjhwevlHc8xaVlb/7HmHelnc/PZXBD2ZR49NnN9sMMuDdEGPeeRQ5d0hqlSlEpgCX3Wl0Q=="
+    },
+    "@babel/code-frame@7.29.20": {
+      "name": "@babel/code-frame",
+      "version": "7.29.20",
+      "resolved": "https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.20.tgz",
+      "integrity": "sha512-ftjFDL2cqMzvvK/x59SijatQjZM4E3T3bPdE7SyLerjEKvoVwQ6KZHGNqadPM75GWCIWNf6oH5HhF+0zP1bVIA==",
+      "dependencies": {
+        "@babel/helper-validator-identifier": "^7.29.20",
+        "js-tokens": "^4.0.0",
+        "picocolors": "^1.1.1"
+      }
+    },
+    "@babel/helper-string-parser@7.29.20": {
+      "name": "@babel/helper-string-parser",
+      "version": "7.29.20",
+      "resolved": "https://registry.npmjs.org/@babel/helper-string-parser/-/helper-string-parser-7.29.20.tgz",
+      "integrity": "sha512-sPRQqeKNPZPktD7DhGmytVyH0Ay2SSAMww5db18ElaHSYjeQAJU6sDteBQSNRK9lJyOMPReVD5AzsFDAE2vhew=="
+    },
+    "@babel/helper-validator-identifier@7.29.20": {
+      "name": "@babel/helper-validator-identifier",
+      "version": "7.29.20",
+      "resolved": "https://registry.npmjs.org/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.20.tgz",
+      "integrity": "sha512-k1kpe/n+l8pQW3pgxjRZQbnesfk1DSQpVV7pQ98VEe0EtK4LD79cFg576z6epzA/5WsKv5Gm866TD2tkH2+kvA=="
+    },
+    "@babel/parser@7.29.21": {
+      "name": "@babel/parser",
+      "version": "7.29.21",
+      "resolved": "https://registry.npmjs.org/@babel/parser/-/parser-7.29.21.tgz",
+      "integrity": "sha512-PBD4t1z/yythmTKxpfqMBzoILri96GfWiGk/oB9N6D9dRdX+8MRgv7SWuS2JKGMgqzPv8OmCRjQndxa0y9km7Q==",
+      "dependencies": {
+        "@babel/types": "^7.29.20"
+      }
+    },
+    "@babel/runtime@7.29.20": {
+      "name": "@babel/runtime",
+      "version": "7.29.20",
+      "resolved": "https://registry.npmjs.org/@babel/runtime/-/runtime-7.29.20.tgz",
+      "integrity": "sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ=="
+    },
+    "@babel/types@7.29.20": {
+      "name": "@babel/types",
+      "version": "7.29.20",
+      "resolved": "https://registry.npmjs.org/@babel/types/-/types-7.29.20.tgz",
+      "integrity": "sha512-Ba/6lOf3owPUZdMZL2e28M8VRCJ9MTC8Kni0sIdTAneihvp+frPRIuVDBMktmpx2Wpk74ZH7OYQ+SZq+KN58Kg==",
+      "dependencies": {
+        "@babel/helper-string-parser": "^7.29.20",
+        "@babel/helper-validator-identifier": "^7.29.20"
+      }
+    },
+    "@bcoe/v8-coverage@1.0.2": {
+      "name": "@bcoe/v8-coverage",
+      "version": "1.0.2",
+      "resolved": "https://registry.npmjs.org/@bcoe/v8-coverage/-/v8-coverage-1.0.2.tgz",
+      "integrity": "sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA=="
+    },
+    "@csstools/color-helpers@6.1.3": {
+      "name": "@csstools/color-helpers",
+      "version": "6.1.3",
+      "resolved": "https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-6.1.3.tgz",
+      "integrity": "sha512-c6CpX5G1pvuOKTXiRFJ54Lzc8zQrZ3qUjp44QC5DJNt1OmA1vmfUxOMCcKdDqsvffVDG0/MHnY63J+Mn0nmdUg=="
+    },
+    "@csstools/css-calc@3.4.4": {
+      "name": "@csstools/css-calc",
+      "version": "3.4.4",
+      "resolved": "https://registry.npmjs.org/@csstools/css-calc/-/css-calc-3.4.4.tgz",
+      "integrity": "sha512-Jwo1Z8DUsZ8xVOLBdLMfhjJFvWD6pqaUTlBNQZ+qIB2i9g7yG8kd/UBJj2c9J9Twr+u87cjy9BjkmfvMbyOk3Q==",
+      "peerDependencies": {
+        "@csstools/css-parser-algorithms": "^4.0.3",
+        "@csstools/css-tokenizer": "^4.0.3"
+      }
+    },
+    "@csstools/css-color-parser@4.2.8": {
+      "name": "@csstools/css-color-parser",
+      "version": "4.2.8",
+      "resolved": "https://registry.npmjs.org/@csstools/css-color-parser/-/css-color-parser-4.2.8.tgz",
+      "integrity": "sha512-JLsKBee9dmnA3L+H+vYK4lQ6n5CoY3yEnh33zdlMutRfrTxtqt+hFeoZ1maHRt5vLw67huDLpOkDb3rl9A51MQ==",
+      "dependencies": {
+        "@csstools/color-helpers": "^6.1.3",
+        "@csstools/css-calc": "^3.4.4"
+      },
+      "peerDependencies": {
+        "@csstools/css-parser-algorithms": "^4.0.3",
+        "@csstools/css-tokenizer": "^4.0.3"
+      }
+    },
+    "@csstools/css-parser-algorithms@4.0.3": {
+      "name": "@csstools/css-parser-algorithms",
+      "version": "4.0.3",
+      "resolved": "https://registry.npmjs.org/@csstools/css-parser-algorithms/-/css-parser-algorithms-4.0.3.tgz",
+      "integrity": "sha512-EpCfUDaJtwohPHC7egoXxPGT/R1/WyyAhw87MKB/7BPPZvZU+IcEqo4er5FpLnby2Gvwt9Lpxy+WNEDyFjoXtA==",
+      "peerDependencies": {
+        "@csstools/css-tokenizer": "^4.0.3"
+      }
+    },
+    "@csstools/css-syntax-patches-for-csstree@1.1.17": {
+      "name": "@csstools/css-syntax-patches-for-csstree",
+      "version": "1.1.17",
+      "resolved": "https://registry.npmjs.org/@csstools/css-syntax-patches-for-csstree/-/css-syntax-patches-for-csstree-1.1.17.tgz",
+      "integrity": "sha512-IPx9W33+t0Yt5TVb+Y7oICrThOIry0TY6GuXfSHOatxA0uiHqbzi98Gai905lpBAX1m/LH7iI96e9jcI7Dkvxw=="
+    },
+    "@csstools/css-tokenizer@4.0.3": {
+      "name": "@csstools/css-tokenizer",
+      "version": "4.0.3",
+      "resolved": "https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-4.0.3.tgz",
+      "integrity": "sha512-gdkFe/Z4KU1q8Y5S3GYScXGcOnO56dgWwIs5+97Ij1VIKISItOIUlCXUq4VLbdnRclF+SSQ49sLsn3KeV111AA=="
+    },
+    "@exodus/bytes@1.16.0": {
+      "name": "@exodus/bytes",
+      "version": "1.16.0",
+      "resolved": "https://registry.npmjs.org/@exodus/bytes/-/bytes-1.16.0.tgz",
+      "integrity": "sha512-IcpW84uEn3N7ETtNZMlxKhfl6Pec8rUNGOTBtWbK1FKhJxIFAptZyVrvVRVBimAJxJCgc3PxepxkdWWG4DVzfA=="
+    },
+    "@istanbuljs/schema@0.1.6": {
+      "name": "@istanbuljs/schema",
+      "version": "0.1.6",
+      "resolved": "https://registry.npmjs.org/@istanbuljs/schema/-/schema-0.1.6.tgz",
+      "integrity": "sha512-+Sg6GCR/wy1oSmQDFq4LQDAhm3ETKnorxN+y5nbLULOR3P0c14f2Wurzj3/xqPXtasLFfHd5iRFQ7AJt4KH2cw=="
+    },
+    "@jridgewell/gen-mapping@0.3.13": {
+      "name": "@jridgewell/gen-mapping",
+      "version": "0.3.13",
+      "resolved": "https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz",
+      "integrity": "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==",
+      "dependencies": {
+        "@jridgewell/sourcemap-codec": "^1.5.0",
+        "@jridgewell/trace-mapping": "^0.3.24"
+      }
+    },
+    "@jridgewell/remapping@2.3.5": {
+      "name": "@jridgewell/remapping",
+      "version": "2.3.5",
+      "resolved": "https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz",
+      "integrity": "sha512-LI9u/+laYG4Ds1TDKSJW2YPrIlcVYOwi2fUC6xB43lueCjgxV4lffOCZCtYFiH6TNOX+tQKXx97T4IKHbhyHEQ==",
+      "dependencies": {
+        "@jridgewell/gen-mapping": "^0.3.5",
+        "@jridgewell/trace-mapping": "^0.3.24"
+      }
+    },
     "@jridgewell/resolve-uri@3.1.3": {
       "name": "@jridgewell/resolve-uri",
       "version": "3.1.3",
@@ -329,6 +610,58 @@
       "resolved": "https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.1.2.tgz",
       "integrity": "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="
     },
+    "@testing-library/dom@10.4.1": {
+      "name": "@testing-library/dom",
+      "version": "10.4.1",
+      "resolved": "https://registry.npmjs.org/@testing-library/dom/-/dom-10.4.1.tgz",
+      "integrity": "sha512-o4PXJQidqJl82ckFaXUeoAW+XysPLauYI43Abki5hABd853iMhitooc6znOnczgbTYmEP6U6/y1ZyKAIsvMKGg==",
+      "dependencies": {
+        "@babel/code-frame": "^7.10.4",
+        "@babel/runtime": "^7.12.5",
+        "@types/aria-query": "^5.0.1",
+        "aria-query": "5.3.0",
+        "dom-accessibility-api": "^0.5.9",
+        "lz-string": "^1.5.0",
+        "picocolors": "1.1.1",
+        "pretty-format": "^27.0.2"
+      }
+    },
+    "@testing-library/dom@10.4.2": {
+      "name": "@testing-library/dom",
+      "version": "10.4.2",
+      "resolved": "https://registry.npmjs.org/@testing-library/dom/-/dom-10.4.2.tgz",
+      "integrity": "sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==",
+      "dependencies": {
+        "@babel/code-frame": "^7.10.4",
+        "@babel/runtime": "^7.12.5",
+        "@types/aria-query": "^5.0.1",
+        "aria-query": "5.3.0",
+        "dom-accessibility-api": "^0.5.9",
+        "lz-string": "^1.5.0",
+        "picocolors": "1.1.1",
+        "pretty-format": "^27.0.2"
+      }
+    },
+    "@testing-library/react@16.3.0": {
+      "name": "@testing-library/react",
+      "version": "16.3.0",
+      "resolved": "https://registry.npmjs.org/@testing-library/react/-/react-16.3.0.tgz",
+      "integrity": "sha512-kFSyxiEDwv1WLl2fgsq6pPBbw5aWKrsY2/noi1Id0TK0UParSF62oFQFGHXIyaG4pp2tEub/Zlel+fjjZILDsw==",
+      "dependencies": {
+        "@babel/runtime": "^7.12.5"
+      },
+      "peerDependencies": {
+        "@testing-library/dom": "^10.0.0",
+        "react": "^18.0.0 || ^19.0.0",
+        "react-dom": "^18.0.0 || ^19.0.0"
+      }
+    },
+    "@types/aria-query@5.0.4": {
+      "name": "@types/aria-query",
+      "version": "5.0.4",
+      "resolved": "https://registry.npmjs.org/@types/aria-query/-/aria-query-5.0.4.tgz",
+      "integrity": "sha512-rfT93uj5s0PRL7EzccGMs3brplhcrghnDoV26NqKhCAS1hVo+WdNsPvE/yb6ilfr5hi2MEk6d5EWJTKdxg8jVw=="
+    },
     "@types/chai@5.2.3": {
       "name": "@types/chai",
       "version": "5.2.3",
@@ -350,6 +683,15 @@
       "version": "1.0.11",
       "resolved": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz",
       "integrity": "sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg=="
+    },
+    "@types/node@20.19.43": {
+      "name": "@types/node",
+      "version": "20.19.43",
+      "resolved": "https://registry.npmjs.org/@types/node/-/node-20.19.43.tgz",
+      "integrity": "sha512-6oYBAi5ikg4Pl+kGsoYtawUMBT2zZMCvPNF7pVLnHZfd1zf38DRiWn/gT01RYCdUqkv7Fhr+C9ot4/tb+2sVvA==",
+      "dependencies": {
+        "undici-types": "~6.21.0"
+      }
     },
     "@types/node@22.15.30": {
       "name": "@types/node",
@@ -385,6 +727,12 @@
         "csstype": "^3.2.2"
       }
     },
+    "@types/whatwg-mimetype@3.0.2": {
+      "name": "@types/whatwg-mimetype",
+      "version": "3.0.2",
+      "resolved": "https://registry.npmjs.org/@types/whatwg-mimetype/-/whatwg-mimetype-3.0.2.tgz",
+      "integrity": "sha512-c2AKvDT8ToxLIOUlN51gTiHXflsfIFisS4pO7pDPoKouJCESkhZnEy623gwP9laCy5lnLDAw1vAzu2vM2YLOrA=="
+    },
     "@vitejs/plugin-react@6.3.1": {
       "name": "@vitejs/plugin-react",
       "version": "6.3.1",
@@ -395,6 +743,83 @@
       },
       "peerDependencies": {
         "vite": "^8.0.0"
+      }
+    },
+    "@vitest/coverage-istanbul@5.1.2": {
+      "name": "@vitest/coverage-istanbul",
+      "version": "5.1.2",
+      "resolved": "https://registry.npmjs.org/@vitest/coverage-istanbul/-/coverage-istanbul-5.1.2.tgz",
+      "integrity": "sha512-ce5GR1nKAn3E+YEbkzC0K6QrRSWlKE7qVXmrmlxg6AQZXdpNLALolW2gwJJpRwPeQ6o5jqJaXWz0SGXaw+3Ngw==",
+      "dependencies": {
+        "@vitest/istanbul-lib-coverage": "^2.1.1",
+        "@vitest/istanbul-lib-instrument": "^2.1.1",
+        "@vitest/istanbul-lib-report": "^2.1.1",
+        "@vitest/istanbul-lib-source-maps": "^2.1.1",
+        "magicast": "^0.5.5",
+        "obug": "^3.0.0",
+        "tinyrainbow": "^3.2.0"
+      },
+      "peerDependencies": {
+        "vitest": "5.1.2"
+      }
+    },
+    "@vitest/coverage-v8@5.1.2": {
+      "name": "@vitest/coverage-v8",
+      "version": "5.1.2",
+      "resolved": "https://registry.npmjs.org/@vitest/coverage-v8/-/coverage-v8-5.1.2.tgz",
+      "integrity": "sha512-VG0JLv0T4kr1fR6QAfe8PTou+Frc4t0u4j+oKgDH3djJpFawzBfGyX14/z56NXoCTNem3OEphzCJhc4DkE62xQ==",
+      "dependencies": {
+        "@bcoe/v8-coverage": "^1.0.2",
+        "@vitest/istanbul-lib-coverage": "^2.1.1",
+        "@vitest/istanbul-lib-report": "^2.1.1",
+        "ast-v8-to-istanbul": "^1.0.8",
+        "magicast": "^0.5.5",
+        "obug": "^3.0.0",
+        "std-env": "^4.3.0",
+        "tinyrainbow": "^3.2.0"
+      },
+      "peerDependencies": {
+        "vitest": "5.1.2"
+      }
+    },
+    "@vitest/istanbul-lib-coverage@2.2.0": {
+      "name": "@vitest/istanbul-lib-coverage",
+      "version": "2.2.0",
+      "resolved": "https://registry.npmjs.org/@vitest/istanbul-lib-coverage/-/istanbul-lib-coverage-2.2.0.tgz",
+      "integrity": "sha512-EE9K4fKe9DNzEqtQfjZQrWssv8PbZvOPY4lPjmG9aBPiUfcqBzUTqvy1/hqX65x/cCa5o39tAHRw7BDfiWZz4w=="
+    },
+    "@vitest/istanbul-lib-instrument@2.2.0": {
+      "name": "@vitest/istanbul-lib-instrument",
+      "version": "2.2.0",
+      "resolved": "https://registry.npmjs.org/@vitest/istanbul-lib-instrument/-/istanbul-lib-instrument-2.2.0.tgz",
+      "integrity": "sha512-k9M0eENZn8jJ3zzIiDCSR9qJiHo9AKRzpKy/czQ+62KYF3OWGtwabnniERI9uKLo3sOno00IzVpybmio3CAMzg==",
+      "dependencies": {
+        "@istanbuljs/schema": "^0.1.6",
+        "@jridgewell/remapping": "^2.3.5",
+        "@jridgewell/trace-mapping": "^0.3.31",
+        "@vitest/istanbul-lib-coverage": "2.2.0",
+        "magic-string": "^1.4.5",
+        "rolldown": "^1.0.0"
+      }
+    },
+    "@vitest/istanbul-lib-report@2.2.0": {
+      "name": "@vitest/istanbul-lib-report",
+      "version": "2.2.0",
+      "resolved": "https://registry.npmjs.org/@vitest/istanbul-lib-report/-/istanbul-lib-report-2.2.0.tgz",
+      "integrity": "sha512-NwsIDdBMdORDIaX8BXuc+k5aiPg54QKth1Wahsify29rggY1okDdHgAATw64LuzEFcDIBf74uQx1yB1xDeVbTQ==",
+      "dependencies": {
+        "@vitest/istanbul-lib-coverage": "2.2.0"
+      }
+    },
+    "@vitest/istanbul-lib-source-maps@2.2.0": {
+      "name": "@vitest/istanbul-lib-source-maps",
+      "version": "2.2.0",
+      "resolved": "https://registry.npmjs.org/@vitest/istanbul-lib-source-maps/-/istanbul-lib-source-maps-2.2.0.tgz",
+      "integrity": "sha512-ZY4QSptrWXmEahlK8QHDUA6zkorJe7smRNZsF7zkCFVfP1K70D9xTXivnUv/mXLS+wzgwlFHWjU8jSAHPlIFvw==",
+      "dependencies": {
+        "@jridgewell/trace-mapping": "^0.3.31",
+        "@vitest/istanbul-lib-coverage": "2.2.0",
+        "obug": "^3.0.0"
       }
     },
     "@vitest/mocker@5.1.2": {
@@ -415,11 +840,58 @@
       "resolved": "https://registry.npmjs.org/@vitest/spy/-/spy-5.1.2.tgz",
       "integrity": "sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA=="
     },
+    "agent-base@7.1.4": {
+      "name": "agent-base",
+      "version": "7.1.4",
+      "resolved": "https://registry.npmjs.org/agent-base/-/agent-base-7.1.4.tgz",
+      "integrity": "sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ=="
+    },
+    "ansi-regex@5.0.1": {
+      "name": "ansi-regex",
+      "version": "5.0.1",
+      "resolved": "https://registry.npmjs.org/ansi-regex/-/ansi-regex-5.0.1.tgz",
+      "integrity": "sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ=="
+    },
+    "ansi-styles@5.2.0": {
+      "name": "ansi-styles",
+      "version": "5.2.0",
+      "resolved": "https://registry.npmjs.org/ansi-styles/-/ansi-styles-5.2.0.tgz",
+      "integrity": "sha512-Cxwpt2SfTzTtXcfOlzGEee8O+c+MmUgGrNiBcXnuWxuFJHe6a5Hz7qwhwe5OgaSYI0IJvkLqWX1ASG+cJOkEiA=="
+    },
+    "aria-query@5.3.0": {
+      "name": "aria-query",
+      "version": "5.3.0",
+      "resolved": "https://registry.npmjs.org/aria-query/-/aria-query-5.3.0.tgz",
+      "integrity": "sha512-b0P0sZPKtyu8HkeRAfCq0IfURZK+SuwMjY1UXGBU27wpAiTwQAIlq56IbIO+ytk/JjS1fMR14ee5WBBfKi5J6A==",
+      "dependencies": {
+        "dequal": "^2.0.3"
+      }
+    },
     "assertion-error@2.0.1": {
       "name": "assertion-error",
       "version": "2.0.1",
       "resolved": "https://registry.npmjs.org/assertion-error/-/assertion-error-2.0.1.tgz",
       "integrity": "sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA=="
+    },
+    "ast-v8-to-istanbul@1.1.1": {
+      "name": "ast-v8-to-istanbul",
+      "version": "1.1.1",
+      "resolved": "https://registry.npmjs.org/ast-v8-to-istanbul/-/ast-v8-to-istanbul-1.1.1.tgz",
+      "integrity": "sha512-QmzOa8xpnVjk2botMMjRTxzL7EpsIvZ7sViopWNNJRDrBD5M+ayjPn7zkqwlY5YF7Wrn1nBHZIhZh2AaeEPeXg==",
+      "dependencies": {
+        "@jridgewell/trace-mapping": "^0.3.31",
+        "estree-walker": "^3.0.3",
+        "js-tokens": "^10.0.2"
+      }
+    },
+    "bidi-js@1.1.0": {
+      "name": "bidi-js",
+      "version": "1.1.0",
+      "resolved": "https://registry.npmjs.org/bidi-js/-/bidi-js-1.1.0.tgz",
+      "integrity": "sha512-fX1Onk0tdVPC7obPWB5EbJ1z7NVhLq4m2xZLq2YXBkxzMXIGRpNMU88n0EPgWseKl12J7zXs7qrDxPK4sRs2fg==",
+      "dependencies": {
+        "require-from-string": "^2.0.2"
+      }
     },
     "chai@6.3.0": {
       "name": "chai",
@@ -427,17 +899,82 @@
       "resolved": "https://registry.npmjs.org/chai/-/chai-6.3.0.tgz",
       "integrity": "sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg=="
     },
+    "css-tree@3.2.1": {
+      "name": "css-tree",
+      "version": "3.2.1",
+      "resolved": "https://registry.npmjs.org/css-tree/-/css-tree-3.2.1.tgz",
+      "integrity": "sha512-X7sjQzceUhu1u7Y/ylrRZFU2FS6LRiFVp6rKLPg23y3x3c3DOKAwuXGDp+PAGjh6CSnCjYeAul8pcT8bAl+lSA==",
+      "dependencies": {
+        "mdn-data": "2.27.1",
+        "source-map-js": "^1.2.1"
+      }
+    },
+    "cssstyle@5.3.7": {
+      "name": "cssstyle",
+      "version": "5.3.7",
+      "resolved": "https://registry.npmjs.org/cssstyle/-/cssstyle-5.3.7.tgz",
+      "integrity": "sha512-7D2EPVltRrsTkhpQmksIu+LxeWAIEk6wRDMJ1qljlv+CKHJM+cJLlfhWIzNA44eAsHXSNe3+vO6DW1yCYx8SuQ==",
+      "dependencies": {
+        "@asamuzakjp/css-color": "^4.1.1",
+        "@csstools/css-syntax-patches-for-csstree": "^1.0.21",
+        "css-tree": "^3.1.0",
+        "lru-cache": "^11.2.4"
+      }
+    },
     "csstype@3.2.4": {
       "name": "csstype",
       "version": "3.2.4",
       "resolved": "https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz",
       "integrity": "sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ=="
     },
+    "data-urls@6.0.1": {
+      "name": "data-urls",
+      "version": "6.0.1",
+      "resolved": "https://registry.npmjs.org/data-urls/-/data-urls-6.0.1.tgz",
+      "integrity": "sha512-euIQENZg6x8mj3fO6o9+fOW8MimUI4PpD/fZBhJfeioZVy9TUpM4UY7KjQNVZFlqwJ0UdzRDzkycB997HEq1BQ==",
+      "dependencies": {
+        "whatwg-mimetype": "^5.0.0",
+        "whatwg-url": "^15.1.0"
+      }
+    },
+    "debug@4.4.3": {
+      "name": "debug",
+      "version": "4.4.3",
+      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
+      "dependencies": {
+        "ms": "^2.1.3"
+      }
+    },
+    "decimal.js@10.6.0": {
+      "name": "decimal.js",
+      "version": "10.6.0",
+      "resolved": "https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz",
+      "integrity": "sha512-YpgQiITW3JXGntzdUmyUR1V812Hn8T1YVXhCu+wO3OpS4eU9l4YdD3qjyiKdV6mvV29zapkMeD390UVEf2lkUg=="
+    },
+    "dequal@2.0.3": {
+      "name": "dequal",
+      "version": "2.0.3",
+      "resolved": "https://registry.npmjs.org/dequal/-/dequal-2.0.3.tgz",
+      "integrity": "sha512-0je+qPKHEMohvfRTCEo3CrPG6cAzAYgmzKyxRiYSSDkS6eGJdyVJm7WaYA5ECaAD9wLB2T4EEeymA5aFVcYXCA=="
+    },
     "detect-libc@2.1.2": {
       "name": "detect-libc",
       "version": "2.1.2",
       "resolved": "https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz",
       "integrity": "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="
+    },
+    "dom-accessibility-api@0.5.16": {
+      "name": "dom-accessibility-api",
+      "version": "0.5.16",
+      "resolved": "https://registry.npmjs.org/dom-accessibility-api/-/dom-accessibility-api-0.5.16.tgz",
+      "integrity": "sha512-X7BJ2yElsnOJ30pZF4uIIDfBEVgF4XEBxL9Bxhy6dnrm5hkzqmsWHGTiHqRiITNhMyFLyAiWndIJP7Z1NTteDg=="
+    },
+    "entities@9.0.0": {
+      "name": "entities",
+      "version": "9.0.0",
+      "resolved": "https://registry.npmjs.org/entities/-/entities-9.0.0.tgz",
+      "integrity": "sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg=="
     },
     "es-module-lexer@2.3.2": {
       "name": "es-module-lexer",
@@ -475,11 +1012,91 @@
         "darwin"
       ]
     },
+    "happy-dom@20.0.11": {
+      "name": "happy-dom",
+      "version": "20.0.11",
+      "resolved": "https://registry.npmjs.org/happy-dom/-/happy-dom-20.0.11.tgz",
+      "integrity": "sha512-QsCdAUHAmiDeKeaNojb1OHOPF7NjcWPBR7obdu3NwH2a/oyQaLg5d0aaCy/9My6CdPChYF07dvz5chaXBGaD4g==",
+      "dependencies": {
+        "@types/node": "^20.0.0",
+        "@types/whatwg-mimetype": "^3.0.2",
+        "whatwg-mimetype": "^3.0.0"
+      }
+    },
+    "html-encoding-sniffer@6.0.0": {
+      "name": "html-encoding-sniffer",
+      "version": "6.0.0",
+      "resolved": "https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-6.0.0.tgz",
+      "integrity": "sha512-CV9TW3Y3f8/wT0BRFc1/KAVQ3TUHiXmaAb6VW9vtiMFf7SLoMd1PdAc4W3KFOFETBJUb90KatHqlsZMWV+R9Gg==",
+      "dependencies": {
+        "@exodus/bytes": "^1.6.0"
+      }
+    },
+    "http-proxy-agent@7.0.2": {
+      "name": "http-proxy-agent",
+      "version": "7.0.2",
+      "resolved": "https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-7.0.2.tgz",
+      "integrity": "sha512-T1gkAiYYDWYx3V5Bmyu7HcfcvL7mUrTWiM6yOfa3PIphViJ/gFPbvidQ+veqSOHci/PxBcDabeUNCzpOODJZig==",
+      "dependencies": {
+        "agent-base": "^7.1.0",
+        "debug": "^4.3.4"
+      }
+    },
+    "https-proxy-agent@7.0.6": {
+      "name": "https-proxy-agent",
+      "version": "7.0.6",
+      "resolved": "https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-7.0.6.tgz",
+      "integrity": "sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==",
+      "dependencies": {
+        "agent-base": "^7.1.2",
+        "debug": "4"
+      }
+    },
+    "is-potential-custom-element-name@1.0.1": {
+      "name": "is-potential-custom-element-name",
+      "version": "1.0.1",
+      "resolved": "https://registry.npmjs.org/is-potential-custom-element-name/-/is-potential-custom-element-name-1.0.1.tgz",
+      "integrity": "sha512-bCYeRA2rVibKZd+s2625gGnGF/t7DSqDs4dP7CrLA1m7jKWz6pps0LpYLJN8Q64HtmPKJ1hrN3nzPNKFEKOUiQ=="
+    },
+    "js-tokens@10.0.3": {
+      "name": "js-tokens",
+      "version": "10.0.3",
+      "resolved": "https://registry.npmjs.org/js-tokens/-/js-tokens-10.0.3.tgz",
+      "integrity": "sha512-hnxC4JqFGFv1VxK/R5b7j+0IrrwQlaGkMk/QDe6Ft3J58/5EPrsIMuvjwoxGwtemG98IKH0XtgE1nBOxfImggA=="
+    },
     "js-tokens@4.0.0": {
       "name": "js-tokens",
       "version": "4.0.0",
       "resolved": "https://registry.npmjs.org/js-tokens/-/js-tokens-4.0.0.tgz",
       "integrity": "sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ=="
+    },
+    "jsdom@27.4.0": {
+      "name": "jsdom",
+      "version": "27.4.0",
+      "resolved": "https://registry.npmjs.org/jsdom/-/jsdom-27.4.0.tgz",
+      "integrity": "sha512-mjzqwWRD9Y1J1KUi7W97Gja1bwOOM5Ug0EZ6UDK3xS7j7mndrkwozHtSblfomlzyB4NepioNt+B2sOSzczVgtQ==",
+      "dependencies": {
+        "@acemir/cssom": "^0.9.28",
+        "@asamuzakjp/dom-selector": "^6.7.6",
+        "@exodus/bytes": "^1.6.0",
+        "cssstyle": "^5.3.4",
+        "data-urls": "^6.0.0",
+        "decimal.js": "^10.6.0",
+        "html-encoding-sniffer": "^6.0.0",
+        "http-proxy-agent": "^7.0.2",
+        "https-proxy-agent": "^7.0.6",
+        "is-potential-custom-element-name": "^1.0.1",
+        "parse5": "^8.0.0",
+        "saxes": "^6.0.0",
+        "symbol-tree": "^3.2.4",
+        "tough-cookie": "^6.0.0",
+        "w3c-xmlserializer": "^5.0.0",
+        "webidl-conversions": "^8.0.0",
+        "whatwg-mimetype": "^4.0.0",
+        "whatwg-url": "^15.1.0",
+        "ws": "^8.18.3",
+        "xml-name-validator": "^5.0.0"
+      }
     },
     "lightningcss-android-arm64@1.33.0": {
       "name": "lightningcss-android-arm64",
@@ -644,6 +1261,18 @@
         "js-tokens": "^3.0.0 || ^4.0.0"
       }
     },
+    "lru-cache@11.6.1": {
+      "name": "lru-cache",
+      "version": "11.6.1",
+      "resolved": "https://registry.npmjs.org/lru-cache/-/lru-cache-11.6.1.tgz",
+      "integrity": "sha512-Y8aY6rCY5PVtk+OPDvsxeyA4nqVFMi/QvTGcjZZFRolbLa0KO4VpSnSF/Ioi3Ew4JjLUXhCYNiStIZYgyOmFSQ=="
+    },
+    "lz-string@1.5.0": {
+      "name": "lz-string",
+      "version": "1.5.0",
+      "resolved": "https://registry.npmjs.org/lz-string/-/lz-string-1.5.0.tgz",
+      "integrity": "sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ=="
+    },
     "magic-string@1.5.1": {
       "name": "magic-string",
       "version": "1.5.1",
@@ -652,6 +1281,29 @@
       "dependencies": {
         "@jridgewell/sourcemap-codec": "^1.6.0"
       }
+    },
+    "magicast@0.5.5": {
+      "name": "magicast",
+      "version": "0.5.5",
+      "resolved": "https://registry.npmjs.org/magicast/-/magicast-0.5.5.tgz",
+      "integrity": "sha512-UicdXN8zQ3JHlxVq+28afMXPr1z7WNY6+7EJnzTdQWkTAlMLF5fNCCKxJHBQwGaNGR11581EiQmQzx73+MvszA==",
+      "dependencies": {
+        "@babel/parser": "^7.29.7",
+        "@babel/types": "^7.29.7",
+        "source-map-js": "^1.2.1"
+      }
+    },
+    "mdn-data@2.27.1": {
+      "name": "mdn-data",
+      "version": "2.27.1",
+      "resolved": "https://registry.npmjs.org/mdn-data/-/mdn-data-2.27.1.tgz",
+      "integrity": "sha512-9Yubnt3e8A0OKwxYSXyhLymGW4sCufcLG6VdiDdUGVkPhpqLxlvP5vl1983gQjJl3tqbrM731mjaZaP68AgosQ=="
+    },
+    "ms@2.1.3": {
+      "name": "ms",
+      "version": "2.1.3",
+      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA=="
     },
     "nanoid@3.3.20": {
       "name": "nanoid",
@@ -678,6 +1330,15 @@
       "resolved": "https://registry.npmjs.org/obug/-/obug-3.0.0.tgz",
       "integrity": "sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw=="
     },
+    "parse5@8.1.1": {
+      "name": "parse5",
+      "version": "8.1.1",
+      "resolved": "https://registry.npmjs.org/parse5/-/parse5-8.1.1.tgz",
+      "integrity": "sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==",
+      "dependencies": {
+        "entities": "^9.0.0"
+      }
+    },
     "picocolors@1.1.1": {
       "name": "picocolors",
       "version": "1.1.1",
@@ -701,6 +1362,23 @@
         "source-map-js": "^1.3.0"
       }
     },
+    "pretty-format@27.5.1": {
+      "name": "pretty-format",
+      "version": "27.5.1",
+      "resolved": "https://registry.npmjs.org/pretty-format/-/pretty-format-27.5.1.tgz",
+      "integrity": "sha512-Qb1gy5OrP5+zDf2Bvnzdl3jsTf1qXVMazbvCoKhtKqVs4/YK4ozX4gKQJJVyNe+cajNPn0KoC0MC3FUmaHWEmQ==",
+      "dependencies": {
+        "ansi-regex": "^5.0.1",
+        "ansi-styles": "^5.0.0",
+        "react-is": "^17.0.1"
+      }
+    },
+    "punycode@2.3.1": {
+      "name": "punycode",
+      "version": "2.3.1",
+      "resolved": "https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz",
+      "integrity": "sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg=="
+    },
     "react-dom@18.3.1": {
       "name": "react-dom",
       "version": "18.3.1",
@@ -714,6 +1392,24 @@
         "react": "^18.3.1"
       }
     },
+    "react-dom@19.3.1": {
+      "name": "react-dom",
+      "version": "19.3.1",
+      "resolved": "https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz",
+      "integrity": "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==",
+      "dependencies": {
+        "scheduler": "^0.28.0"
+      },
+      "peerDependencies": {
+        "react": "^19.3.1"
+      }
+    },
+    "react-is@17.0.2": {
+      "name": "react-is",
+      "version": "17.0.2",
+      "resolved": "https://registry.npmjs.org/react-is/-/react-is-17.0.2.tgz",
+      "integrity": "sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w=="
+    },
     "react@18.3.1": {
       "name": "react",
       "version": "18.3.1",
@@ -722,6 +1418,18 @@
       "dependencies": {
         "loose-envify": "^1.1.0"
       }
+    },
+    "react@19.3.1": {
+      "name": "react",
+      "version": "19.3.1",
+      "resolved": "https://registry.npmjs.org/react/-/react-19.3.1.tgz",
+      "integrity": "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw=="
+    },
+    "require-from-string@2.0.2": {
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "resolved": "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz",
+      "integrity": "sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw=="
     },
     "rolldown@1.5.1": {
       "name": "rolldown",
@@ -751,6 +1459,15 @@
         "@rolldown/binding-win32-x64-msvc": "1.5.1"
       }
     },
+    "saxes@6.0.0": {
+      "name": "saxes",
+      "version": "6.0.0",
+      "resolved": "https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz",
+      "integrity": "sha512-xAg7SOnEhrm5zI3puOOKyy1OMcMlIJZYNJY7xLBwSze0UjhPLnWfj2GF2EpT0jmzaJKIWKHLsaSSajf35bcYnA==",
+      "dependencies": {
+        "xmlchars": "^2.2.0"
+      }
+    },
     "scheduler@0.23.2": {
       "name": "scheduler",
       "version": "0.23.2",
@@ -759,6 +1476,12 @@
       "dependencies": {
         "loose-envify": "^1.1.0"
       }
+    },
+    "scheduler@0.28.0": {
+      "name": "scheduler",
+      "version": "0.28.0",
+      "resolved": "https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz",
+      "integrity": "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw=="
     },
     "source-map-js@1.3.0": {
       "name": "source-map-js",
@@ -771,6 +1494,12 @@
       "version": "4.3.0",
       "resolved": "https://registry.npmjs.org/std-env/-/std-env-4.3.0.tgz",
       "integrity": "sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag=="
+    },
+    "symbol-tree@3.2.4": {
+      "name": "symbol-tree",
+      "version": "3.2.4",
+      "resolved": "https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz",
+      "integrity": "sha512-9QNk5KwDF+Bvz+PyObkmSYjI5ksVUYtjW7AU22r2NKcfLJcXp96hkDWU3+XndOsUb+AQ9QhfzfCT2O+CNWT5Tw=="
     },
     "tinybench@6.2.5": {
       "name": "tinybench",
@@ -792,6 +1521,45 @@
       "dependencies": {
         "fdir": "^6.5.0",
         "picomatch": "^4.0.4"
+      }
+    },
+    "tinyrainbow@3.2.1": {
+      "name": "tinyrainbow",
+      "version": "3.2.1",
+      "resolved": "https://registry.npmjs.org/tinyrainbow/-/tinyrainbow-3.2.1.tgz",
+      "integrity": "sha512-r3yUlyWK2Y942xGPwo7OOb0Qsb6/XtFfcyZxbCbvHjhg5BsyjbWwaWIrubnOprzT22aJQo5JgC4ChRlg6AscgA=="
+    },
+    "tldts-core@7.6.9": {
+      "name": "tldts-core",
+      "version": "7.6.9",
+      "resolved": "https://registry.npmjs.org/tldts-core/-/tldts-core-7.6.9.tgz",
+      "integrity": "sha512-Zg/E+Ea4gdr/IyTKRb6oZIR5e5DmtHZxwaYZTd1reO0zF68TgmFBbBlVmmewzmT+qpFZ9U9jKKR/eLlThcBhjQ=="
+    },
+    "tldts@7.6.9": {
+      "name": "tldts",
+      "version": "7.6.9",
+      "resolved": "https://registry.npmjs.org/tldts/-/tldts-7.6.9.tgz",
+      "integrity": "sha512-+fZ1JHVP1v8QVngQV2sh6E3gajCG6xB3rw8gteAud/JzE7zQn8THIA44Dtgz5maH7sjXpc6MHa5d7Q3QWBlCiQ==",
+      "dependencies": {
+        "tldts-core": "^7.6.9"
+      }
+    },
+    "tough-cookie@6.1.1": {
+      "name": "tough-cookie",
+      "version": "6.1.1",
+      "resolved": "https://registry.npmjs.org/tough-cookie/-/tough-cookie-6.1.1.tgz",
+      "integrity": "sha512-rc1lW5ADTz0l5vDXcz/9SU9ud2n5c3eNyDHOaQjf1Qxiu6F4s/DcyCDRsRQ1E2jrgxrS9ig3WhK50nZtuoQ0Dw==",
+      "dependencies": {
+        "tldts": "^7.0.5"
+      }
+    },
+    "tr46@6.0.0": {
+      "name": "tr46",
+      "version": "6.0.0",
+      "resolved": "https://registry.npmjs.org/tr46/-/tr46-6.0.0.tgz",
+      "integrity": "sha512-bLVMLPtstlZ4iMQHpFHTR7GAGj2jxi8Dg0s2h2MafAE4uSWF98FC/3MomU51iQAMf8/qDUbKWf5GxuvvVcXEhw==",
+      "dependencies": {
+        "punycode": "^2.3.1"
       }
     },
     "typescript@5.9.3": {
@@ -847,11 +1615,72 @@
         "vite": "^6.4.0 || ^7.0.0 || ^8.0.0"
       }
     },
+    "w3c-xmlserializer@5.0.0": {
+      "name": "w3c-xmlserializer",
+      "version": "5.0.0",
+      "resolved": "https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz",
+      "integrity": "sha512-o8qghlI8NZHU1lLPrpi2+Uq7abh4GGPpYANlalzWxyWteJOCsr/P+oPBA49TOLu5FTZO4d3F9MnWJfiMo4BkmA==",
+      "dependencies": {
+        "xml-name-validator": "^5.0.0"
+      }
+    },
+    "webidl-conversions@8.0.1": {
+      "name": "webidl-conversions",
+      "version": "8.0.1",
+      "resolved": "https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-8.0.1.tgz",
+      "integrity": "sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ=="
+    },
+    "whatwg-mimetype@3.0.0": {
+      "name": "whatwg-mimetype",
+      "version": "3.0.0",
+      "resolved": "https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-3.0.0.tgz",
+      "integrity": "sha512-nt+N2dzIutVRxARx1nghPKGv1xHikU7HKdfafKkLNLindmPU/ch3U31NOCGGA/dmPcmb1VlofO0vnKAcsm0o/Q=="
+    },
+    "whatwg-mimetype@4.0.0": {
+      "name": "whatwg-mimetype",
+      "version": "4.0.0",
+      "resolved": "https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-4.0.0.tgz",
+      "integrity": "sha512-QaKxh0eNIi2mE9p2vEdzfagOKHCcj1pJ56EEHGQOVxp8r9/iszLUUV7v89x9O1p/T+NlTM5W7jW6+cz4Fq1YVg=="
+    },
+    "whatwg-mimetype@5.0.0": {
+      "name": "whatwg-mimetype",
+      "version": "5.0.0",
+      "resolved": "https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-5.0.0.tgz",
+      "integrity": "sha512-sXcNcHOC51uPGF0P/D4NVtrkjSU2fNsm9iog4ZvZJsL3rjoDAzXZhkm2MWt1y+PUdggKAYVoMAIYcs78wJ51Cw=="
+    },
+    "whatwg-url@15.1.0": {
+      "name": "whatwg-url",
+      "version": "15.1.0",
+      "resolved": "https://registry.npmjs.org/whatwg-url/-/whatwg-url-15.1.0.tgz",
+      "integrity": "sha512-2ytDk0kiEj/yu90JOAp44PVPUkO9+jVhyf+SybKlRHSDlvOOZhdPIrr7xTH64l4WixO2cP+wQIcgujkGBPPz6g==",
+      "dependencies": {
+        "tr46": "^6.0.0",
+        "webidl-conversions": "^8.0.0"
+      }
+    },
     "why-is-node-running@3.2.1": {
       "name": "why-is-node-running",
       "version": "3.2.1",
       "resolved": "https://registry.npmjs.org/why-is-node-running/-/why-is-node-running-3.2.1.tgz",
       "integrity": "sha512-Tb2FUhB4vUsGQlfSquQLYkApkuPAFQXGFzxWKHHumVz2dK+X1RUm/HnID4+TfIGYJ1kTcwOaCk/buYCEJr6YjQ=="
+    },
+    "ws@8.23.4": {
+      "name": "ws",
+      "version": "8.23.4",
+      "resolved": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz",
+      "integrity": "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw=="
+    },
+    "xml-name-validator@5.0.0": {
+      "name": "xml-name-validator",
+      "version": "5.0.0",
+      "resolved": "https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-5.0.0.tgz",
+      "integrity": "sha512-EvGK8EJ3DhaHfbRlETOWAS5pO9MZITeauHKJyb8wyajUfQUenkIg2MvLDTZ4T/TgIcm3HU0TFBgWWboAZ30UHg=="
+    },
+    "xmlchars@2.2.0": {
+      "name": "xmlchars",
+      "version": "2.2.0",
+      "resolved": "https://registry.npmjs.org/xmlchars/-/xmlchars-2.2.0.tgz",
+      "integrity": "sha512-JZnDKK8B0RCDw84FNdDAIpZK+JuJw+s7Lz8nksI7SIuU3UXJJslUthsi+uWBUYOwPFwW7W7PRLRfUKpxjtjFCw=="
     }
   }
 }
