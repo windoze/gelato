@@ -4,7 +4,7 @@ Gelato 用 Scoop、V8 和 Oxc 运行本地 JavaScript、TypeScript、JSX、TSX �
 
 ## 构建和运行
 
-使用 Scoop 0.1.0-alpha.7、Python 3.9+ 和 Rust 1.98+（含 Cargo），把本项目和带有同步导入和导入属性校验接口的 scoop-v8 源码放在同一个父目录下。两个项目都使用本机目标，支持列表沿用 scoop-v8 的 macOS ARM64、Linux x86-64 glibc 和 Windows x64 MSVC UCRT。
+使用 Scoop 0.1.0-alpha.7、Python 3.9+ 和 Rust 1.98+（含 Cargo），把本项目和带有同步导入和导入属性校验接口的 scoop-v8 源码放在同一个父目录下。两个项目都使用本机目标，支持列表沿用 scoop-v8 的 macOS ARM64、Linux x86-64 / ARM64 glibc 和 Windows x64 MSVC UCRT。
 
 首次构建先在相邻的 scoop-v8 目录准备原生库。详细要求见该项目的 docs/build.md。已经构建过引擎时，修改 C++ 桥接层后只需重跑 build_bridge.py。
 
@@ -18,12 +18,23 @@ scoop build . --release -o target/gelato
 ./target/gelato examples/hello/main.js
 ~~~
 
-在 Linux x86_64 上使用 glibc 和 LLVM 22，V8 依赖和构建参数见相邻项目的 `docs/build.md`。只发布 `target/gelato` 即可。系统仍需提供 glibc、libstdc++、libgcc_s、libm 和 libatomic。不同构建环境要求的系统库版本可能不同，下面的命令可核对本机构建的要求。
+在 Linux x86_64 和 ARM64 上使用 glibc 和 LLVM 22，V8 依赖和构建参数见相邻项目的 `docs/build.md`。只发布 `target/gelato` 即可。系统仍需提供 glibc、libstdc++、libgcc_s、libm 和 libatomic。不同构建环境要求的系统库版本可能不同，下面的命令可核对本机构建的要求。
 
 ~~~sh
 file target/gelato
 ldd target/gelato
 readelf --version-info -W target/gelato | grep -oE 'GLIBC(XX)?_[0-9.]+' | sort -Vu
+~~~
+
+Linux ARM64 构建 V8 时使用 Ubuntu 26.04 的 `generate-ninja` 和 `ninja-build`，执行 `python3 scripts/build_v8.py -j 4`。应用的 Scoop 事件循环依赖 io_uring，Docker 策略需要允许 `io_uring_setup`、`io_uring_register` 和 `io_uring_enter`。
+
+在 registry 尚未提供所有 ARM64 依赖时，先按相邻 scoop-base-cones 的“Linux ARM64 原生验证”生成 `$work/test-base`。使用 Python 3.11+ 和 tomli-w，在 Gelato 目录执行下面的命令。准备脚本只写入 target 下的独立工作区，使用本地验证过的源码和静态库，不修改全局包缓存。应用仍然只需分发最后的可执行文件。
+
+~~~sh
+python3 scripts/build_oxc.py
+python3 scripts/prepare_arm64.py "$work/test-base"
+scoop build target/linux-arm64/gelato --release --offline -o "$PWD/target/gelato"
+scoop test target/linux-arm64/gelato --release --offline
 ~~~
 
 在 Windows 上使用 sco 和 python，构建输出路径改为 target/gelato.exe。[构建脚本](scripts/build_oxc.py) 使用 bridge/Cargo.lock 构建当前主机的 Rust 静态库并收集第三方声明。首次构建需要下载锁定的依赖。已有缓存时可以传 --offline。修改 Rust 源码、依赖或内嵌辅助模块后先重跑构建脚本，再执行 scoop build。发布时只需对应平台的 target/gelato 或 target/gelato.exe，运行 gelato --licenses 查看内嵌声明。应用自己的脚本和资源仍由应用提供。
@@ -199,15 +210,22 @@ console.log(require.resolve("clsx"))
 | module、path、url | createRequire、路径拼接与解析、本地文件 URL 和路径互转 |
 | process、os、perf_hooks | 参数、环境变量快照、工作目录、标准输入输出、错误输出、退出码、进程与主机信息、hrtime 和 performance.now |
 | buffer、string_decoder | Uint8Array 派生的 Buffer、UTF-8、十六进制、Base64、整数和浮点读写、跨块 UTF-8 解码 |
-| fs、fs/promises | 文件读写、标准输入输出描述符、追加、复制、移动、删除、目录遍历、元数据、链接及常用同步、回调和 Promise 接口 |
+| fs、fs/promises | 异步文件读写、FileHandle、位置读写、分块读写流、目录遍历、元数据、链接、watch 与 watchFile，以及对应的常用同步接口 |
 | events、timers、timers/promises | EventEmitter、once、异步事件迭代、定时器和可取消的延时 Promise |
 | stream、stream/promises | Readable、Writable、Duplex、Transform、PassThrough、pipeline、finished、Web Streams 转换 |
 | http、https | 基于 Gelato.serve 和 fetch 的 createServer、request、get、请求和响应流，HTTPS 服务使用 PEM 证书与私钥 |
 | crypto | SHA-1、SHA-256、SHA-384、SHA-512 摘要和 HMAC、随机字节、UUID、getRandomValues、subtle.digest |
 | assert、assert/strict、util、util/types、querystring | 常用断言、promisify、callbackify、格式化、类型判断及查询字符串编解码 |
-| child_process | spawnSync、execFileSync、execSync |
+| net、tls | TCP 服务与连接、双工流、半关闭、超时、TLS 客户端与服务端、PEM 证书与密钥、CA 和 ALPN |
+| child_process | spawn、exec、execFile、标准流、超时和信号，以及 spawnSync、execFileSync、execSync |
+| worker_threads、v8 | 独立线程与 V8 实例、JS / TS 入口与 eval、workerData、parentPort、postMessage、terminate、进程内 MessageChannel 和 V8 值序列化 |
+| async_hooks、dns、zlib 等 | Promise 上下文中的 AsyncLocalStorage、lookup、常用压缩接口及框架需要的部分辅助接口 |
 
-文件系统的回调和 Promise 接口目前用微任务调度同步磁盘操作，读文件流会先读取完整文件。HTTP 客户端发送前会缓冲请求正文。部分流、计时器、错误类型和事件顺序与 Node 有差别。尚未提供原生扩展、完整的套接字与 TLS API、异步子进程、worker_threads 和完整 Web Crypto。脚本可访问当前用户的文件与环境变量，也可启动子进程，只应运行可信代码。`NODE_ENV` 未设置时默认为 `production`。
+异步文件操作交给阻塞线程池，TCP、TLS 和异步子进程接入静态链接的 Tokio。每个 V8 实例通过独立队列接收完成通知，有活动任务时按 1 到 8 毫秒间隔取回结果。文件监听使用轮询，HTTP 客户端发送前会缓冲请求正文。TLS 客户端始终验证证书，测试自签名服务时请传入 `ca`。暂不支持通过 `rejectUnauthorized: false` 跳过验证、双向认证和 Unix 域套接字。
+
+Worker 在独立的 Scoop 线程中执行，和主线程共用进程。消息经过 V8 序列化，支持循环引用、BigInt 和类型化数组。转移 ArrayBuffer 会分离发送端的缓冲区，接收端获得字节副本。暂不支持在线程间传递 MessagePort 或共享 SharedArrayBuffer。为兼容部分 npm 包的版本检测，`process.versions.node` 报告 `22.14.0`，真实版本使用 `process.versions.gelato` 查询。部分流、定时器、错误类型和事件顺序与 Node 有差异。原生 Node 扩展和完整 Web Crypto 仍未提供。
+
+脚本可访问当前用户的文件与环境变量，也可启动子进程，只应运行可信代码。`NODE_ENV` 未设置时默认为 `production`。
 
 ## React 服务端渲染
 
@@ -525,9 +543,13 @@ python3 tests/packages.py target/gelato -v
 python3 tests/install.py target/gelato -v
 python3 tests/commands.py target/gelato -v
 python3 tests/node.py target/gelato -v
+python3 tests/async_node.py target/gelato -v
+python3 tests/frameworks.py target/gelato
 python3 tests/http_runtime.py target/gelato -v
 python3 tests/live.py target/gelato -v
 ~~~
+
+框架测试从固定的 `gelato.lock` 安装真实 npm 包，将单文件程序复制到临时目录并清空 PATH。首次运行需要访问 npm registry，缓存齐全后可加 `--offline`。Express 5.3.0 和 Koa 3.3.1 通过 HTTP 回环请求检查路由与 JSON，Hono 5.0.3 通过 `Gelato.serve` 接收请求。Vite 4.5.14 通过项目依赖中的 esbuild 执行 TypeScript 转换、打包和开发服务器测试，关闭了 HMR 与依赖预构建。可加 `--vite8` 单独探测 Vite 8.4.4。该版本通过 Rolldown 加载原生 `.node` 文件，目前会失败。
 
 命令测试会清空 PATH，验证内联模块、脚本生命周期、参数转义、临时运行、离线缓存、工作区链接与更新。Node 接口测试涵盖 ESM 与 CommonJS 共享内置模块、标准输入输出、管道与定时器、文件、Buffer、哈希、事件、子进程、流和 HTTP 客户端及服务端。
 

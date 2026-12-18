@@ -1,40 +1,44 @@
-export class EventEmitter {
-  #listeners = new Map()
-  #limit
-  static defaultMaxListeners = 10
-  #add(type, fn, first, once) {
+// 部分框架将 EventEmitter.prototype 混入可调用对象，不能依赖私有字段品牌检查。
+const maps=new WeakMap(),limits=new WeakMap()
+function listenersFor(obj){
+  if(!maps.has(obj))maps.set(obj,new Map())
+  return maps.get(obj)
+}
+function add(type, fn, first, once) {
     if (typeof fn !== "function") throw new TypeError("Expected a listener function")
     this.emit("newListener",type,fn)
-    const list = this.#listeners.get(type) || []
+    const list = listenersFor(this).get(type) || []
     const handler = once ? Object.assign((...args) => {
       this.off(type,handler)
       return fn.apply(this,args)
     }, {listener:fn}) : fn
     if (first) list.unshift(handler)
     else list.push(handler)
-    this.#listeners.set(type,list)
+    listenersFor(this).set(type,list)
     return this
   }
-  on(type,fn){ return this.#add(type,fn,false,false) }
+export class EventEmitter {
+  static defaultMaxListeners = 10
+  on(type,fn){ return add.call(this,type,fn,false,false) }
   addListener(type,fn){ return this.on(type,fn) }
-  once(type,fn){ return this.#add(type,fn,false,true) }
-  prependListener(type,fn){ return this.#add(type,fn,true,false) }
-  prependOnceListener(type,fn){ return this.#add(type,fn,true,true) }
+  once(type,fn){ return add.call(this,type,fn,false,true) }
+  prependListener(type,fn){ return add.call(this,type,fn,true,false) }
+  prependOnceListener(type,fn){ return add.call(this,type,fn,true,true) }
   off(type,fn){
-    const list=this.#listeners.get(type)
+    const list=listenersFor(this).get(type)
     if (!list) return this
     const index=list.findLastIndex(v=>v===fn || v.listener===fn)
     if (index>=0) {
       const [item]=list.splice(index,1)
-      if (!list.length) this.#listeners.delete(type)
+      if (!list.length) listenersFor(this).delete(type)
       this.emit("removeListener",type,item.listener || item)
     }
     return this
   }
   removeListener(type,fn){ return this.off(type,fn) }
   removeAllListeners(type){
-    if (arguments.length) this.#listeners.delete(type)
-    else this.#listeners.clear()
+    if (arguments.length) listenersFor(this).delete(type)
+    else listenersFor(this).clear()
     return this
   }
   emit(type,...args) {
@@ -43,12 +47,12 @@ export class EventEmitter {
     for (const fn of list) fn.apply(this,args)
     return list.length>0
   }
-  rawListeners(type){ return [...(this.#listeners.get(type)||[])] }
+  rawListeners(type){ return [...(listenersFor(this).get(type)||[])] }
   listeners(type){ return this.rawListeners(type).map(fn=>fn.listener||fn) }
   listenerCount(type,fn){ return fn ? this.listeners(type).filter(f=>f===fn).length : this.rawListeners(type).length }
-  eventNames(){ return [...this.#listeners.keys()] }
-  getMaxListeners(){return this.#limit ?? EventEmitter.defaultMaxListeners}
-  setMaxListeners(limit){ this.#limit=limit;return this }
+  eventNames(){ return [...listenersFor(this).keys()] }
+  getMaxListeners(){return limits.get(this) ?? EventEmitter.defaultMaxListeners}
+  setMaxListeners(limit){ limits.set(this,limit);return this }
 }
 export const listenerCount = (emitter,type)=>emitter.listenerCount(type)
 export const getEventListeners = (emitter,type)=>emitter.listeners(type)

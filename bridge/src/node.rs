@@ -13,6 +13,11 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod child;
+mod jobs;
+mod network;
+mod worker;
+
 static START: LazyLock<Instant> = LazyLock::new(Instant::now);
 pub const PREFIX: &str = "gelato:node/";
 macro_rules! builtin_modules {
@@ -27,7 +32,8 @@ macro_rules! builtin_modules {
     }
 }
 builtin_modules! {
-    "assert"=>"assert","assert/strict"=>"strict","buffer"=>"buffer","events"=>"events",
+   "tty"=>"tty","async_hooks"=>"async-hooks","zlib"=>"zlib","readline"=>"readline","dns"=>"dns","constants"=>"constants","diagnostics_channel"=>"diagnostics-channel",
+    "worker_threads"=>"worker-threads","v8"=>"v8","net"=>"net","tls"=>"tls","assert"=>"assert","assert/strict"=>"strict","buffer"=>"buffer","events"=>"events",
     "fs"=>"fs","fs/promises"=>"fs-promises","os"=>"os","util"=>"util","util/types"=>"types",
     "crypto"=>"crypto","timers"=>"timers","timers/promises"=>"timers-promises","querystring"=>"querystring",
     "string_decoder"=>"string-decoder","child_process"=>"child-process","stream"=>"stream",
@@ -39,7 +45,7 @@ fn system() -> Value {
         .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
         .collect();
     let mut info = json!({
-        "env":vars,"pid":process::id(),"execPath":env::current_exe().ok().and_then(|p|p.canonicalize().ok()),
+        "worker":worker::options(),"env":vars,"pid":process::id(),"execPath":env::current_exe().ok().and_then(|p|p.canonicalize().ok()),
         "arch":match env::consts::ARCH{"aarch64"=>"arm64","x86_64"=>"x64","x86"=>"ia32",x=>x},
         "endianness":if cfg!(target_endian="little"){"LE"}else{"BE"},
         "tmp":env::temp_dir(),"home":env::home_dir(),"cpus":std::thread::available_parallelism().map_or(1,usize::from),
@@ -181,7 +187,35 @@ fn dispatch(op: &str, a: &Value) -> Result<Value> {
     let s = |n: usize| a[n].as_str().context("Expected a string");
     let path = || s(0).map(Path::new);
     match op {
+        "lookup" => {
+            use std::net::ToSocketAddrs;
+            let rows = (s(0)?, 0)
+                .to_socket_addrs()?
+                .map(|a| json!({"address":a.ip().to_string(),"family":if a.is_ipv4(){4}else{6}}))
+                .collect::<Vec<_>>();
+            return Ok(Value::Array(rows));
+        }
+        "gzip" | "gunzip" | "deflate" | "inflate" => {
+            use flate2::{Compression, read::*};
+            let src = B64.decode(s(0)?)?;
+            let mut out = Vec::new();
+            match op {
+                "gzip" => GzEncoder::new(&src[..], Compression::default()).read_to_end(&mut out)?,
+                "gunzip" => MultiGzDecoder::new(&src[..]).read_to_end(&mut out)?,
+                "deflate" => {
+                    ZlibEncoder::new(&src[..], Compression::default()).read_to_end(&mut out)?
+                }
+                _ => ZlibDecoder::new(&src[..]).read_to_end(&mut out)?,
+            };
+            return Ok(json!(B64.encode(out)));
+        }
+        "open" | "fdRead" | "fdClose" | "fdStat" => return jobs::sync_file(op, a),
         "system" => return Ok(system()),
+        "submit" => return jobs::submit(a),
+        op if op.starts_with("worker") => return worker::dispatch(op, a),
+        "exit" | "chdir" if !worker::options().is_null() => bail!("Not allowed in a worker"),
+        "control" => return jobs::control(a),
+        "poll" => return Ok(jobs::poll()),
         "cwd" => return Ok(json!(env::current_dir()?)),
         "chdir" => env::set_current_dir(path()?)?,
         "time" => return Ok(json!(START.elapsed().as_nanos().to_string())),
@@ -231,7 +265,9 @@ fn dispatch(op: &str, a: &Value) -> Result<Value> {
                 use std::os::unix::fs::DirBuilderExt;
                 dir.mode(a[2].as_u64().unwrap_or(0o777) as u32);
             }
+            let created = a[1] == true && !path()?.exists();
             dir.create(path()?)?;
+            return Ok(json!(created));
         }
         "mkdtemp" => {
             let p = path()?;
@@ -336,23 +372,35 @@ fn dispatch(op: &str, a: &Value) -> Result<Value> {
 }
 
 pub fn invoke(op: &str, args: &str) -> Result<String, String> {
+    if op == "workerFail" {
+        return worker::dispatch("workerError", &json!([args]))
+            .map(|v| v.to_string())
+            .map_err(|e| e.to_string());
+    }
     let args: Value = serde_json::from_str(args).map_err(|e| e.to_string())?;
-    let result = match dispatch(op, &args) {
+    Ok(match dispatch(op, &args) {
         Ok(value) => json!({"value":value}),
-        Err(error) => {
-            let io = error.downcast_ref::<io::Error>();
-            let code = match io.map(io::Error::kind) {
-                Some(io::ErrorKind::NotFound) => "ENOENT",
-                Some(io::ErrorKind::PermissionDenied) => "EACCES",
-                Some(io::ErrorKind::AlreadyExists) => "EEXIST",
-                Some(io::ErrorKind::NotADirectory) => "ENOTDIR",
-                Some(io::ErrorKind::IsADirectory) => "EISDIR",
-                Some(io::ErrorKind::DirectoryNotEmpty) => "ENOTEMPTY",
-                Some(_) => "EIO",
-                None => "EINVAL",
-            };
-            json!({"error":error.to_string(),"code":code,"errno":io.and_then(io::Error::raw_os_error).map(|n|-n)})
-        }
+        Err(error) => error_info(&error),
+    }
+    .to_string())
+}
+
+fn error_info(error: &anyhow::Error) -> Value {
+    let io = error.downcast_ref::<io::Error>();
+    let code = match io.map(io::Error::kind) {
+        Some(io::ErrorKind::NotFound) => "ENOENT",
+        Some(io::ErrorKind::PermissionDenied) => "EACCES",
+        Some(io::ErrorKind::AlreadyExists) => "EEXIST",
+        Some(io::ErrorKind::NotADirectory) => "ENOTDIR",
+        Some(io::ErrorKind::IsADirectory) => "EISDIR",
+        Some(io::ErrorKind::DirectoryNotEmpty) => "ENOTEMPTY",
+        Some(io::ErrorKind::AddrInUse) => "EADDRINUSE",
+        Some(io::ErrorKind::ConnectionRefused) => "ECONNREFUSED",
+        Some(io::ErrorKind::ConnectionReset) => "ECONNRESET",
+        Some(io::ErrorKind::TimedOut) => "ETIMEDOUT",
+        Some(io::ErrorKind::BrokenPipe) => "EPIPE",
+        Some(_) => "EIO",
+        None => "EINVAL",
     };
-    Ok(result.to_string())
+    json!({"error":error.to_string(),"code":code,"errno":io.and_then(io::Error::raw_os_error).map(|n|-n)})
 }

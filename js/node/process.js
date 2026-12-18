@@ -7,8 +7,8 @@ import "node:timers"
 export const {env,pid,ppid,arch,execPath}=system
 env.NODE_ENV??="production"
 export const platform=globalThis.__gelatoPlatform
-export const argv=[execPath,globalThis.__gelatoFilename(globalThis.__gelatoEntry),...Gelato.args]
-export const argv0=execPath, execArgv=[], versions={gelato:Gelato.version}, version="v"+Gelato.version
+export const argv=[execPath,globalThis.__gelatoFilename(globalThis.__gelatoEntry),...Gelato.args,...(system.worker?.argv??[])]
+export const argv0=execPath, execArgv=[], versions={gelato:Gelato.version,node:"22.14.0"}, version="v"+versions.node
 export const cwd=()=>host("cwd")
 export const chdir=dir=>{host("chdir",String(dir))}
 export const nextTick=(fn,...args)=>queueMicrotask(()=>fn(...args))
@@ -38,7 +38,7 @@ export const stdin=Object.assign(new Readable({
 }),{fd:0,isTTY:system.tty[0]||undefined})
 export const stdout=output("stdout",1),stderr=output("stderr",2)
 const proc=new EventEmitter()
-export function exit(code=proc.exitCode??0){proc.emit("exit",Number(code));host("exit",Number(code))}
+export function exit(code=proc.exitCode??0){proc.emit("exit",Number(code));if(system.worker)globalThis.__gelatoExitWorker(Number(code));else host("exit",Number(code))}
 export const emitWarning=message=>console.warn(String(message))
 Object.assign(proc,{pid,ppid,env,platform,arch,execPath,argv,argv0,execArgv,cwd,chdir,nextTick,
   versions,version,uptime,hrtime,stdin,stdout,stderr,exit,emitWarning,release:{name:"gelato"}})

@@ -1,0 +1,82 @@
+package gelato
+
+import scoop.collections.HashMap
+import scoop.platform.concurrent.Thread
+import scoop.platform.concurrent.ThreadAttributes
+import scoop.v8.*
+
+// 线程只共享取消状态和可撤销的中断号，不共享 V8 对象。
+class WorkerControl {
+    val ticket = AtomicLong(0L)
+    val stopped = AtomicBoolean(false)
+    val code = AtomicInt(1)
+
+    fun cancel(status: Int) {
+        code.store(status)
+        stopped.store(true)
+        interruptJs(ticket.load())
+    }
+}
+
+private fun runWorker(id: Int, entry: String, mode: String, control: WorkerControl) {
+    nodeOperation("workerEnter", "[" + id.toString() + "]")
+    var code = 1
+    try {
+        code = Transpiler(false)
+            .use { compiler ->
+                execute(compiler, entry, Array<String>(0L) { _ -> "" }, mode, Some(control))
+            }
+    } catch (error: Exception) {
+        if (!control.stopped.load()) {
+            nodeOperation("workerFail", error.message ?: "Worker failed")
+            return
+        }
+    }
+    if (control.stopped.load()) code = control.code.load()
+    nodeOperation("workerExit", "[" + code.toString() + "]")
+}
+
+private struct Job(val control: WorkerControl, val thread: Thread)
+
+class WorkerGroup : Closeable {
+    private val active = HashMap<Int, Job>()
+
+    fun install(js: JsRuntime, self: WorkerControl?) {
+        js.installValueCodec()
+        js
+            .registerFunction("__gelatoSpawnWorker") { args ->
+                val id = args[0].asInt()
+                val entry = args[1].asString()
+                val mode = if (args[2].asBoolean()) "eval" else ""
+                val control = WorkerControl()
+                val thread = Thread
+                    .start(ThreadAttributes(name = "gelato-worker", stackSize = 8388608L)) {
+                        runWorker(id, entry, mode, control)
+                    }
+                active.put(id, Job(control, thread))
+                JsValue.Undefined
+            }
+        js
+            .registerBinaryFunction("__gelatoStopWorker") { key, join ->
+                val id = key.asInt()
+                if (join.asBoolean())
+                    active.remove(id)?.thread?.join()
+                else
+                    active.get(id)?.control?.cancel(1)
+                JsValue.Undefined
+            }
+        js
+            .registerFunction("__gelatoExitWorker") { args ->
+                self?.cancel(args[0].asInt())
+                JsValue.Undefined
+            }
+    }
+
+    public override fun close() {
+        for (job in active.values)
+            job.control.cancel(1)
+        for (job in active.values)
+            job.thread.join()
+        active.clear()
+    }
+}

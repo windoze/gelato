@@ -11,3 +11,50 @@ export function host(op, ...args) {
   return value
 }
 export const system = host("system")
+
+// 每个 isolate 只保留一条定时唤醒。无引用任务不会单独阻止退出。
+const active = new Map()
+let timer, delay = 1
+function schedule() {
+  if (timer === undefined && Array.from(active.values()).some(x => x.ref)) {
+    timer = setTimeout(pump, delay)
+  }
+}
+function pump() {
+  timer = undefined
+  const batch = host("poll")
+  delay = batch.length ? 1 : Math.min(8, delay * 2)
+  for (const [id, type, data] of batch) {
+    const sub = active.get(id)
+    if (!sub) continue
+    if (type === "close" || type === "result" || (type === "error" && sub.once)) active.delete(id)
+    sub.handle(type, data)
+  }
+  schedule()
+}
+export function subscribe(id, handle, once = false) {
+  active.set(id, {handle, once, ref: true})
+  delay = 1
+  schedule()
+  return id
+}
+export function release(id) { active.delete(id) }
+export function ref(id, value = true) {
+  const item = active.get(id)
+  if (item) item.ref = value
+  schedule()
+}
+export function control(id, type, data) { return host("control", id, [type, data]) }
+export function jobError(data, op, path) {
+  const error = new Error(data.code + ": " + data.error + ", " + op + (path ? " '" + path + "'" : ""))
+  return Object.assign(error, {code:data.code, errno:data.errno, syscall:op, path})
+}
+export function asyncFile(op, ...args) {
+  return new Promise((resolve, reject) => {
+    const [id] = host("submit", op, args)
+    subscribe(id, (type, data) => {
+      if (type === "error") reject(jobError(data, op, typeof args[0] === "string" ? args[0] : undefined))
+      else resolve(data)
+    }, true)
+  })
+}

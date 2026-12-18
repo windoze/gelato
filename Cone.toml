@@ -9,6 +9,7 @@ description = "使用 Scoop 和 V8 运行 JavaScript、TypeScript 和 JSX 模块
 supported-targets = [
     "aarch64-apple-darwin",
     "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc-ucrt",
 ]
 
@@ -36,6 +37,7 @@ kind = "static"
 [native.libraries.files]
 aarch64-apple-darwin = "native/aarch64-apple-darwin/libgelato_oxc.a"
 x86_64-unknown-linux-gnu = "native/x86_64-unknown-linux-gnu/libgelato_oxc.a"
+aarch64-unknown-linux-gnu = "native/aarch64-unknown-linux-gnu/libgelato_oxc.a"
 x86_64-pc-windows-msvc-ucrt = "native/x86_64-pc-windows-msvc-ucrt/gelato_oxc.lib"
 
 [[native.libraries]]

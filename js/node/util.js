@@ -55,4 +55,19 @@ export function format(...args){
   return [...(text?[text]:[]),...args.map(v=>typeof v==="string"?v:inspect(v))].join(" ")
 }
 export const deprecate=(fn,message)=>{let warned=false;return function(...args){if(!warned){warned=true;process.emitWarning(message)}return fn.apply(this,args)}}
-export default {types,TextEncoder,TextDecoder,promisify,callbackify,inherits,isDeepStrictEqual,format,inspect,deprecate}
+export function debuglog(name){
+  const enabled=(process.env.NODE_DEBUG||"").toLowerCase().split(",").includes(name.toLowerCase())
+  return Object.assign((...args)=>{if(enabled)console.error(name,format(...args))},{enabled})
+}
+export const formatWithOptions=(opts,...args)=>format(...args)
+export const stripVTControlCharacters=s=>String(s).replace(/\x1b\[[0-9;]*[a-zA-Z]/g,"")
+export const styleText=(_,s)=>String(s)
+export function parseEnv(text){
+  const result={}
+  for(const line of text.split(/\r?\n/)){
+    const match=/^\s*(?:export\s+)?([\w.-]+)\s*=\s*(.*?)\s*$/.exec(line)
+    if(match)result[match[1]]=match[2].replace(/^(['"])(.*)\1$/,"$2")
+  }
+  return result
+}
+export default {debuglog,formatWithOptions,stripVTControlCharacters,styleText,parseEnv,types,TextEncoder,TextDecoder,promisify,callbackify,inherits,isDeepStrictEqual,format,inspect,deprecate}

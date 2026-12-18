@@ -127,18 +127,22 @@ fun runFile(entry: String, args: Array<String>) {
     Transpiler(false).use { compiler -> execute(compiler, entry, args) }
 }
 
-private fun execute(
+fun execute(
     compiler: Transpiler,
     entry: String,
     args: Array<String>,
-    mode: String = ""
+    mode: String = "",
+    control: WorkerControl? = None
 ): Int {
     return JsRuntime()
         .use { js ->
+            val workers = WorkerGroup()
+            workers.install(js, control)
+            control?.ticket?.store(js.interruptKey())
             val inlineUrl = if (mode == "") "" else evalModuleUrl()
             compiler.install(js, inlineUrl)
             val loop = eventLoop()
-            val driver = EventDriver(loop)
+            val driver = EventDriver(loop, control)
             val servers = HttpServers(js, driver)
             loop
                 .run {
@@ -162,6 +166,8 @@ private fun execute(
                                 entry
                             defineEvalModule(js, compiler, inlineUrl, source)
                         }
+                        if (control?.stopped?.load() == Some(true))
+                            throw IllegalStateException(Some("Worker stopped"))
                         val result = js.importModule(url)
                         try {
                             driver.drive(js, result)
@@ -174,6 +180,7 @@ private fun execute(
                             client.close()
                         } finally {
                             driver.close()
+                            workers.close()
                         }
                     }
                 }

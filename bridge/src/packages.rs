@@ -174,7 +174,9 @@ impl Packages {
             } else {
                 config::probe(&candidate)
             }
-        } else if name.starts_with('#') {
+        } else if name.starts_with('#')
+            || base.components().any(|p| p.as_os_str() == "node_modules")
+        {
             None
         } else {
             configs.for_module(base)?.resolve(name)

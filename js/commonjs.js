@@ -95,5 +95,5 @@ export function load(url, parent = null) {
 
 export const builtinModules = Object.freeze(system.modules)
 export const isBuiltin = name => typeof name === "string" && builtinModules.includes(name.replace(/^node:/,""))
-const Module = { createRequire, builtinModules, isBuiltin }
+export const Module = { createRequire, builtinModules, isBuiltin }
 export default Module

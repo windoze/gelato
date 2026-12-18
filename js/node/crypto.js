@@ -38,4 +38,9 @@ export const webcrypto={getRandomValues,randomUUID,subtle:{
   async digest(alg,bytes){return createHash(alg.name||alg).update(bytes).digest().buffer}
 }}
 globalThis.crypto=webcrypto
-export default {getHashes,createHash,createHmac,randomBytes,randomUUID,getRandomValues,webcrypto}
+export const hash=(name,value,enc='hex')=>createHash(name).update(value).digest(enc)
+export function randomFillSync(buffer,offset=0,size=buffer.byteLength-offset){
+  new Uint8Array(buffer.buffer??buffer,(buffer.byteOffset??0)+offset,size).set(randomBytes(size))
+  return buffer
+}
+export default {randomFillSync,hash,getHashes,createHash,createHmac,randomBytes,randomUUID,getRandomValues,webcrypto}

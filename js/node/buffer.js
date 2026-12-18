@@ -119,4 +119,25 @@ export const btoa=s=>Buffer.from(String(s),"latin1").toString("base64")
 export const SlowBuffer=size=>Buffer.alloc(Number(size))
 export const constants={MAX_LENGTH:0xffffffff,MAX_STRING_LENGTH:0x1fffffe8}
 Object.assign(globalThis,{Buffer,atob,btoa})
-export default {Buffer,SlowBuffer,atob,btoa,constants}
+
+
+export class Blob {
+  #data
+  constructor(parts=[],opts={}){
+    this.#data=Buffer.concat(parts.map(part=>part instanceof Blob?part.#data:
+      ArrayBuffer.isView(part)?Buffer.from(part.buffer,part.byteOffset,part.byteLength):Buffer.from(part instanceof ArrayBuffer?part:String(part))))
+    this.type=String(opts.type??"").toLowerCase()
+  }
+  get size(){return this.#data.length}
+  async text(){return this.#data.toString()}
+  async arrayBuffer(){return new Uint8Array(this.#data).buffer}
+  async bytes(){return new Uint8Array(this.#data)}
+  slice(a,b,type){return new Blob([this.#data.subarray(a,b)],{type})}
+  stream(){
+    const value=new Uint8Array(this.#data)
+    return new ReadableStream({start(c){c.enqueue(value);c.close()}})
+  }
+}
+globalThis.Blob??=Blob
+
+export default {Blob,Buffer,SlowBuffer,atob,btoa,constants}

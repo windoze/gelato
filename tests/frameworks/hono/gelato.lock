@@ -1,0 +1,22 @@
+{
+  "lockfileVersion": 1,
+  "root": {
+    "dependencies": {
+      "hono": "5.0.3"
+    },
+    "devDependencies": {},
+    "optionalDependencies": {},
+    "peerDependencies": {}
+  },
+  "resolutions": {
+    "hono@5.0.3": "hono@5.0.3"
+  },
+  "packages": {
+    "hono@5.0.3": {
+      "name": "hono",
+      "version": "5.0.3",
+      "resolved": "https://registry.npmjs.org/hono/-/hono-5.0.3.tgz",
+      "integrity": "sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw=="
+    }
+  }
+}

@@ -72,4 +72,11 @@ export function format({ dir, root, base, name = "", ext = "" }) {
   const file = base || name + (ext && !ext.startsWith(".") ? "." : "") + ext
   return dir || root ? join(dir || root, file) : file
 }
-export default {sep, delimiter, isAbsolute, normalize, join, resolve, relative, dirname, basename, extname, parse, format}
+export const posix={sep, delimiter, isAbsolute, normalize, join, resolve, relative, dirname, basename, extname, parse, format}
+
+export const win32={...posix,sep:"\\",delimiter:";",
+  isAbsolute:p=>/^(?:[A-Za-z]:[\\/]|[\\/])/.test(p),
+  normalize:p=>normalize(p.replaceAll("\\","/")).replaceAll("/","\\"),
+  join:(...items)=>win32.normalize(items.join("\\"))}
+posix.posix=posix;posix.win32=win32
+export default posix

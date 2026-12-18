@@ -13,7 +13,8 @@ private struct Notification(val id: Int, val failure: Throwable?)
 
 // A scheduled notification may already be queued when clearTimeout runs.
 // Only the owner event loop may touch the handles and work count.
-class EventDriver(private val loop: EventLoop) : Closeable {
+class EventDriver(private val loop: EventLoop, private val control: WorkerControl? = None) :
+    Closeable {
     private val active = HashMap<Int, Timer>()
     private val ready = Channel<Notification>(Long.MAX_VALUE)
     private var nextId = 0
@@ -59,6 +60,7 @@ class EventDriver(private val loop: EventLoop) : Closeable {
     suspend fun drive(js: JsRuntime, entry: JsPromise) {
         var delay = 1L
         while (true) {
+            if (control?.stopped?.load() == Some(true)) return
             val tasks = js.pump()
             if (entry.state == JsPromiseState.Rejected) entry.result()
             checkRejections(js)
@@ -78,7 +80,10 @@ class EventDriver(private val loop: EventLoop) : Closeable {
                 }
                 return
             }
-            val poll = if (background) Some(notifyAfter(0, delay)) else None
+            val poll = if (background || control?.stopped?.load() != None)
+                Some(notifyAfter(0, delay))
+            else
+                None
             val event = try {
                 ready.receive()
             } finally {
