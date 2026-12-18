@@ -19,6 +19,12 @@ fun main(args: Array<String>): Int {
         println(
             "Run a local JavaScript, TypeScript, JSX or TSX module. Arguments are in Gelato.args."
         )
+        println("  -e, --eval code   Run JavaScript from the command line")
+        println("  -p, --print expr  Print the value of a JavaScript expression")
+        println("  init [directory]  Create a new project")
+        println("  run [script]      List or execute package scripts and local files")
+        println("  x <command>       Run a local or temporary npm package executable")
+        println("  update [package]  Refresh dependency versions (--latest to change ranges)")
         println("  install           Install dependencies from package.json and gelato.lock")
         println("  add <package>     Add dependencies (-D dev, -E exact, -O optional)")
         println("  remove <package>  Remove dependencies")
@@ -37,14 +43,36 @@ fun main(args: Array<String>): Int {
         println("gelato " + VERSION)
         return 0
     }
-    if (command == "install" || command == "add" || command == "remove") return packageCommand(args)
+    if (command ==
+        "install" ||
+        command ==
+        "add" ||
+        command ==
+        "remove" ||
+        command ==
+        "init" ||
+        command ==
+        "update" ||
+        command ==
+        "x" ||
+        command ==
+        "run"
+    ) {
+        val code = packageCommand(args)
+        if (code >= 0) return code
+    }
     var first = if (command == "run") 2L else 1L
     var config = ""
     var noCache = false
+    var inlineMode = ""
     while (first < args.size && args[first].startsWith("-")) {
         val flag = args[first]
         first += 1L
         if (flag == "--") break
+        if (flag == "-e" || flag == "--eval" || flag == "-p" || flag == "--print") {
+            inlineMode = if (flag == "-p" || flag == "--print") "print" else "eval"
+            break
+        }
         if (flag == "--no-cache") {
             noCache = true
         } else if (flag == "--tsconfig" && first < args.size) {
@@ -66,6 +94,7 @@ fun main(args: Array<String>): Int {
         return 2
     }
     val entry = first
+    val mode = inlineMode
     val tsconfig = config
     try {
         return Transpiler(noCache)
@@ -75,9 +104,9 @@ fun main(args: Array<String>): Int {
                     execute(
                         compiler,
                         args[entry],
-                        Array<String>(args.size - entry - 1L) { n -> args[entry + 1L + n] }
+                        Array<String>(args.size - entry - 1L) { n -> args[entry + 1L + n] },
+                        mode
                     )
-                    0
                 } catch (error: JsException) {
                     val message = error.message ?: "JavaScript error"
                     if (error.file != "" && error.line > 0) {
@@ -98,10 +127,16 @@ fun runFile(entry: String, args: Array<String>) {
     Transpiler(false).use { compiler -> execute(compiler, entry, args) }
 }
 
-private fun execute(compiler: Transpiler, entry: String, args: Array<String>) {
-    JsRuntime()
+private fun execute(
+    compiler: Transpiler,
+    entry: String,
+    args: Array<String>,
+    mode: String = ""
+): Int {
+    return JsRuntime()
         .use { js ->
-            compiler.install(js)
+            val inlineUrl = if (mode == "") "" else evalModuleUrl()
+            compiler.install(js, inlineUrl)
             val loop = eventLoop()
             val driver = EventDriver(loop)
             val servers = HttpServers(js, driver)
@@ -114,9 +149,19 @@ private fun execute(compiler: Transpiler, entry: String, args: Array<String>) {
                         servers.sockets.install(this, client)
                         installHttp(js, client)
                         bootstrap(js, driver, args)
-                        val url = resolveModule(compiler, entry, None)
+                        val url = if (inlineUrl == "")
+                            resolveModule(compiler, entry, None)
+                        else
+                            inlineUrl
                         js.set("__gelatoEntry", JsValue.Text(url))
                         js.importModuleSync("gelato:commonjs").close()
+                        if (inlineUrl != "") {
+                            val source = if (mode == "print")
+                                "console.log((" + entry + "\n))"
+                            else
+                                entry
+                            defineEvalModule(js, compiler, inlineUrl, source)
+                        }
                         val result = js.importModule(url)
                         try {
                             driver.drive(js, result)
@@ -132,6 +177,7 @@ private fun execute(compiler: Transpiler, entry: String, args: Array<String>) {
                         }
                     }
                 }
+            js.eval("Number(globalThis.process?.exitCode ?? 0) | 0").asInt()
         }
 }
 

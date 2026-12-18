@@ -1,0 +1,1 @@
+export {strict as default,strict,ok,fail,AssertionError,strictEqual,notStrictEqual,strictEqual as equal,notStrictEqual as notEqual,deepStrictEqual,deepEqual,notDeepStrictEqual,notDeepEqual,throws,rejects,doesNotThrow,doesNotReject,ifError,match,doesNotMatch} from "node:assert"

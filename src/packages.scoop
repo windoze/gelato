@@ -8,7 +8,7 @@ import scoop.text.*
 @Extern(name = "gelato_pm_command")
 private fun managePackages(args: BridgeInput): BridgeOutput
 
-// 包管理命令与 Oxc 共用静态库及 UTF-8 缓冲区协议，无需创建 V8 或启动子进程。
+// 包管理命令与 Oxc 共用静态库及 UTF-8 缓冲区协议，负状态让 run 回退到文件入口。
 fun packageCommand(args: Array<String>): Int {
     val argv = StringBuilder()
     var i = 1L
@@ -21,6 +21,7 @@ fun packageCommand(args: Array<String>): Int {
         @Unsafe {
             val result = managePackages(input)
             val message = takeBridgeText(result)
+            if (message == "") return@borrowInput result.failed
             if (result.failed == 0)
                 standardOutput.writeLine(message)
             else

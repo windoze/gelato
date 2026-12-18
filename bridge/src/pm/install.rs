@@ -95,10 +95,18 @@ fn unpack(data: &[u8], dest: &Path, pkg: &Package) -> Result<Value> {
 struct State {
     packages: BTreeSet<String>,
     bins: BTreeSet<String>,
+    #[serde(default)]
+    links: BTreeSet<String>,
 }
 
 #[cfg(unix)]
-fn link_bins(modules: &Path, target: &str, meta: &Value, state: &mut State) -> Result<()> {
+fn link_bins(
+    modules: &Path,
+    target: &str,
+    meta: &Value,
+    state: &mut State,
+    local: Option<&Path>,
+) -> Result<()> {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let (parent, alias) = target
         .rsplit_once("/node_modules/")
@@ -119,7 +127,7 @@ fn link_bins(modules: &Path, target: &str, meta: &Value, state: &mut State) -> R
             "Unsafe executable path {path:?}"
         );
         let source = Path::new(alias).join(path);
-        let file = folder.join(&source);
+        let file = local.map_or_else(|| folder.join(&source), |root| root.join(path));
         if !file.is_file() {
             return Ok(());
         }
@@ -128,7 +136,9 @@ fn link_bins(modules: &Path, target: &str, meta: &Value, state: &mut State) -> R
         if fs::symlink_metadata(&dest).is_ok() {
             return Ok(());
         }
-        fs::set_permissions(file, fs::Permissions::from_mode(0o755))?;
+        if local.is_none() {
+            fs::set_permissions(file, fs::Permissions::from_mode(0o755))?;
+        }
         symlink(Path::new("..").join(source), dest)?;
         if parent.is_none() {
             state.bins.insert(name.into());
@@ -168,31 +178,56 @@ fn directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-// 仅替换 Gelato 管理的顶层包，保留无关的包、作用域内的其他目录及用户文件。
-pub fn apply(
+// 每个成员的冲突版本安装在其真实目录中。禁止经工作区链接向源目录写入。
+fn stage(
     project: &Path,
-    layout: &BTreeMap<String, &Package>,
+    next: &Path,
+    rel: &Path,
+    layout: Vec<(&str, &Package)>,
     registry: &mut Registry,
-    manifest: Option<&str>,
-    lock: Option<&str>,
+    members: &super::workspace::Members,
+    paths: &mut Vec<PathBuf>,
 ) -> Result<()> {
-    let temp = tempfile::Builder::new()
-        .prefix(".gelato-")
-        .tempdir_in(project)?;
-    let next = temp.path().join("next");
-    let backup = temp.path().join("backup");
-    fs::create_dir_all(next.join("node_modules"))?;
+    let project = project.join(rel);
+    let next = next.join(rel);
+    let staged = next.join("node_modules");
+    fs::create_dir_all(&staged)?;
     let mut state = State::default();
     for (target, pkg) in layout {
         let data = registry
             .archive(pkg)
             .with_context(|| format!("Fetching {}", pkg.id()))?;
-        let _meta = unpack(&data, &next.join("node_modules").join(target), pkg)
+        let _meta = unpack(&data, &staged.join(target), pkg)
             .with_context(|| format!("Unpacking {}", pkg.id()))?;
         #[cfg(unix)]
-        link_bins(&next.join("node_modules"), target, &_meta, &mut state)?;
+        link_bins(&staged, target, &_meta, &mut state, None)?;
         if !target.contains("/node_modules/") {
-            state.packages.insert(target.clone());
+            state.packages.insert(target.to_string());
+        }
+    }
+
+    if rel.as_os_str().is_empty() {
+        for (name, member) in members {
+            let link = staged.join(name);
+            fs::create_dir_all(link.parent().unwrap())?;
+            let mut path = PathBuf::from("..");
+            if name.starts_with('@') {
+                path.push("..");
+            }
+            path.push(&member.path);
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&path, &link)?;
+            #[cfg(windows)]
+            std::os::windows::fs::symlink_dir(&path, &link)?;
+            #[cfg(unix)]
+            {
+                let local = project.join(&member.path);
+                let meta = super::workspace::manifest(&local)?
+                    .context("Workspace disappeared during install")?;
+                link_bins(&staged, name, &meta, &mut state, Some(&local))?;
+            }
+            state.links.insert(name.clone());
+            state.packages.insert(name.clone());
         }
     }
     let modules = project.join("node_modules");
@@ -202,7 +237,7 @@ pub fn apply(
         .transpose()
         .context("Invalid node_modules installation state")?
         .unwrap_or_default();
-    let mut paths = Vec::new();
+
     for name in previous.packages.union(&state.packages) {
         validate_name(name)?;
         if let Some((scope, _)) = name.split_once('/') {
@@ -211,13 +246,14 @@ pub fn apply(
         let dest = modules.join(name);
         if let Ok(meta) = fs::symlink_metadata(&dest) {
             ensure!(
-                meta.is_dir()
-                    && (previous.packages.contains(name) || dest.join("package.json").is_file()),
+                (meta.is_dir()
+                    && (previous.packages.contains(name) || dest.join("package.json").is_file()))
+                    || (meta.is_symlink() && previous.links.contains(name)),
                 "Refusing to replace unmanaged path {}",
                 dest.display()
             );
         }
-        paths.push(Path::new("node_modules").join(name));
+        paths.push(rel.join("node_modules").join(name));
     }
     if !state.bins.is_empty() || !previous.bins.is_empty() {
         let bin = modules.join(".bin");
@@ -235,22 +271,63 @@ pub fn apply(
                     path.display()
                 );
             }
-            paths.push(Path::new("node_modules/.bin").join(name));
+            paths.push(rel.join("node_modules/.bin").join(name));
         }
     }
     fs::write(next.join(STATE), serde_json::to_vec(&state)?)?;
-    paths.push(STATE.into());
-    for (name, text) in [("package.json", manifest), ("gelato.lock", lock)] {
-        if let Some(text) = text {
-            let path = next.join(name);
-            fs::write(&path, text)?;
-            if let Ok(meta) = fs::metadata(project.join(name)) {
-                fs::set_permissions(path, meta.permissions())?;
-            }
-            paths.push(name.into());
-        }
-    }
+    paths.push(rel.join(STATE));
 
+    Ok(())
+}
+
+pub fn apply(
+    project: &Path,
+    layout: &BTreeMap<String, &Package>,
+    registry: &mut Registry,
+    members: &super::workspace::Members,
+    mut files: BTreeMap<PathBuf, String>,
+    lock: Option<&str>,
+) -> Result<()> {
+    let temp = tempfile::Builder::new()
+        .prefix(".gelato-")
+        .tempdir_in(project)?;
+    let next = temp.path().join("next");
+    let backup = temp.path().join("backup");
+    let mut paths = Vec::new();
+    let mut trees = BTreeMap::new();
+    trees.insert("", Vec::new());
+    for member in members.values() {
+        trees.insert(member.path.as_str(), Vec::new());
+    }
+    for (target, pkg) in layout {
+        let (dir, name) = target
+            .split_once("/node_modules/")
+            .and_then(|(key, rest)| members.get(key).map(|m| (m.path.as_str(), rest)))
+            .unwrap_or(("", target.as_str()));
+        trees.get_mut(dir).unwrap().push((name, *pkg));
+    }
+    for (rel, tree) in trees {
+        stage(
+            project,
+            &next,
+            Path::new(rel),
+            tree,
+            registry,
+            members,
+            &mut paths,
+        )?;
+    }
+    if let Some(lock) = lock {
+        files.insert("gelato.lock".into(), lock.into());
+    }
+    for (name, text) in files {
+        let path = next.join(&name);
+        fs::write(&path, text)?;
+        if let Ok(meta) = fs::metadata(project.join(&name)) {
+            fs::set_permissions(path, meta.permissions())?;
+        }
+        paths.push(name);
+    }
     let mut swapped = Vec::new();
     for path in paths {
         if let Err(e) = replace(project, &next, &backup, &path, &mut swapped) {

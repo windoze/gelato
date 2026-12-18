@@ -132,9 +132,9 @@ class Transpiler(disableCache: Boolean) : Closeable {
         }
     }
 
-    fun install(js: JsRuntime) {
+    fun install(js: JsRuntime, inlineUrl: String = "") {
         val compiler = this
-        installModules(js, compiler)
+        installModules(js, compiler, inlineUrl)
         js
             .registerFunction("__gelatoPosition") { args ->
                 val pos = compiler.position(args[0].asString(), args[1].asInt(), args[2].asInt())

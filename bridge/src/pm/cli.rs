@@ -5,19 +5,26 @@ use std::{env, path::PathBuf};
 pub const HELP: &str = "Usage: gelato install [--frozen-lockfile] [--production]
        gelato add [-D|--dev|-O|--optional] [-E|--exact] <package[@version]> ...
        gelato remove <package> ...
+       gelato update [--latest] [package ...]
+       gelato init [--yes] [directory]
+       gelato run [-w name | --workspaces] [--if-present] [script] [-- args ...]
+       gelato x [--offline] [--no-install] [--package spec] <command> [args ...]
 Options:
   --registry URL    npm registry (GELATO_REGISTRY)
   --cache-dir DIR   Global cache root (GELATO_CACHE_DIR)
   --offline         Only use local metadata and verified tarballs
   --frozen-lockfile Require an up-to-date gelato.lock, without rewriting it
   --production      Omit devDependencies from node_modules
-Lifecycle scripts are never executed.";
+  -w, --workspace NAME  Select a workspace by package name or relative path
+  --workspaces     Run a script or update dependencies in every member
+Install hooks are disabled. Explicit run and x commands execute code.";
 
 #[derive(PartialEq, Eq)]
 pub enum Action {
     Add,
     Remove,
     Install,
+    Update,
     Help,
 }
 
@@ -31,12 +38,16 @@ pub struct Options {
     pub production: bool,
     pub registry: String,
     pub cache: PathBuf,
+    pub workspace: Option<String>,
+    pub all: bool,
+    pub latest: bool,
 }
 
 impl Options {
     pub fn parse(input: &str) -> Result<Self> {
         let mut args = input.split('\0');
         let action = match args.next() {
+            Some("update") => Action::Update,
             Some("add") => Action::Add,
             Some("install") => Action::Install,
             Some("remove") => Action::Remove,
@@ -52,6 +63,9 @@ impl Options {
             frozen: false,
             production: false,
             cache: PathBuf::new(),
+            workspace: None,
+            all: false,
+            latest: false,
             registry: [
                 "GELATO_REGISTRY",
                 "npm_config_registry",
@@ -67,6 +81,12 @@ impl Options {
                     opts.action = Action::Help;
                     return Ok(opts);
                 }
+                "--latest" => opts.latest = true,
+                "--workspaces" => opts.all = true,
+                "--workspace" | "-w" => {
+                    opts.workspace = Some(args.next().context("Missing workspace")?.into())
+                }
+                _ if arg.starts_with("--workspace=") => opts.workspace = Some(arg[12..].into()),
                 "--offline" => opts.offline = true,
                 "--frozen-lockfile" => opts.frozen = true,
                 "--production" | "--prod" => opts.production = true,
@@ -94,7 +114,7 @@ impl Options {
             opts.action = Action::Add;
         }
         ensure!(
-            opts.action == Action::Install || !opts.packages.is_empty(),
+            matches!(opts.action, Action::Install | Action::Update) || !opts.packages.is_empty(),
             "Missing package name"
         );
         ensure!(
@@ -105,8 +125,16 @@ impl Options {
             opts.action == Action::Add || (opts.section.is_none() && !opts.exact),
             "Use --dev, --optional and --exact with add"
         );
+        ensure!(
+            opts.action == Action::Update || !(opts.latest || opts.all),
+            "--latest and --workspaces require update"
+        );
+        ensure!(
+            !opts.all || opts.workspace.is_none(),
+            "Choose --workspace or --workspaces"
+        );
         for name in &opts.packages {
-            if opts.action == Action::Remove {
+            if matches!(opts.action, Action::Remove | Action::Update) {
                 validate_name(name)?;
             } else {
                 split(name)?;

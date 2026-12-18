@@ -1,0 +1,31 @@
+{
+  "lockfileVersion": 1,
+  "root": {
+    "dependencies": {},
+    "devDependencies": {},
+    "optionalDependencies": {},
+    "peerDependencies": {}
+  },
+  "workspaces": {
+    "@shop/app": {
+      "path": "packages/app",
+      "version": "0.0.0",
+      "dependencies": {
+        "@shop/menu": "workspace:^"
+      },
+      "devDependencies": {},
+      "optionalDependencies": {},
+      "peerDependencies": {}
+    },
+    "@shop/menu": {
+      "path": "packages/menu",
+      "version": "1.0.0",
+      "dependencies": {},
+      "devDependencies": {},
+      "optionalDependencies": {},
+      "peerDependencies": {}
+    }
+  },
+  "resolutions": {},
+  "packages": {}
+}

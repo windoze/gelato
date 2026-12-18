@@ -2,6 +2,7 @@
 use super::{
     registry::{Missing, Registry},
     spec::{Deps, Package, Request, Root},
+    workspace::{Members, local},
 };
 use anyhow::{Context, Result, bail, ensure};
 use node_semver::Version;
@@ -16,6 +17,8 @@ const MAX_PACKAGES: usize = 20_000;
 pub struct Lock {
     pub lockfile_version: u32,
     pub root: Root,
+    #[serde(default, skip_serializing_if = "Members::is_empty")]
+    pub workspaces: Members,
     pub resolutions: Deps,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub skipped: BTreeSet<String>,
@@ -25,6 +28,7 @@ pub struct Lock {
 impl Lock {
     pub fn resolve(
         root: Root,
+        workspaces: Members,
         old: Option<&Self>,
         mut added: BTreeMap<String, Package>,
         registry: &mut Registry,
@@ -49,14 +53,26 @@ impl Lock {
             root.requirements(true),
             &root.optional_dependencies,
         ));
+        for member in workspaces.values() {
+            for production in [false, true] {
+                queue.extend(requests(
+                    member.deps.requirements(production),
+                    &member.deps.optional_dependencies,
+                ));
+            }
+        }
         let mut lock = Self {
             lockfile_version: LOCK_VERSION,
+            workspaces,
             root,
             resolutions: Deps::new(),
             skipped: BTreeSet::new(),
             packages: BTreeMap::new(),
         };
         while let Some((alias, spec, optional)) = queue.pop_front() {
+            if local(&lock.workspaces, &alias, &spec)? {
+                continue;
+            }
             let req = Request::new(&alias, &spec)?;
             let key = req.key();
             if lock.resolutions.contains_key(&key) {
@@ -123,10 +139,14 @@ impl Lock {
     pub fn layout(&self, production: bool) -> Result<BTreeMap<String, &Package>> {
         let mut tree = BTreeMap::new();
         let mut queue = VecDeque::from([(String::new(), None::<&Package>)]);
+        queue.extend(self.workspaces.keys().map(|name| (name.clone(), None)));
         while let Some((parent, owner)) = queue.pop_front() {
-            let deps =
-                owner.map_or_else(|| self.root.requirements(production), Package::requirements);
+            let root = self.workspaces.get(&parent).map_or(&self.root, |m| &m.deps);
+            let deps = owner.map_or_else(|| root.requirements(production), Package::requirements);
             for (alias, spec) in deps {
+                if local(&self.workspaces, &alias, &spec)? {
+                    continue;
+                }
                 let req = Request::new(&alias, &spec)?;
                 let key = req.key();
                 if self.skipped.contains(&key) {
@@ -142,9 +162,8 @@ impl Lock {
                         && !p.dependencies.contains_key(&alias)
                         && !p.optional_dependencies.contains_key(&alias)
                 });
-                let optional = owner.map_or(&self.root.optional_dependencies, |p| {
-                    &p.optional_dependencies
-                });
+                let optional =
+                    owner.map_or(&root.optional_dependencies, |p| &p.optional_dependencies);
                 if !pkg.supported() {
                     if optional.contains_key(&alias) {
                         continue;
@@ -163,6 +182,12 @@ impl Lock {
                         !peer,
                         "Unsatisfied peer dependency {alias}@{spec} for {parent} (found {})",
                         existing.id()
+                    );
+                    format!("{parent}/node_modules/{alias}")
+                } else if self.workspaces.contains_key(&alias) {
+                    ensure!(
+                        !parent.is_empty(),
+                        "Root dependency {alias}@{spec} conflicts with a local workspace"
                     );
                     format!("{parent}/node_modules/{alias}")
                 } else {

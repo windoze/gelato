@@ -1,0 +1,6 @@
+{
+  "name": "@shop/menu",
+  "version": "1.0.0",
+  "exports": "./menu.ts",
+  "scripts": { "check": "gelato check.ts" }
+}

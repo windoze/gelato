@@ -39,7 +39,7 @@ class Registry(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-class InstallTests(unittest.TestCase):
+class RegistryCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Registry)
@@ -108,6 +108,8 @@ class InstallTests(unittest.TestCase):
     def read(self, path):
         return json.loads(path.read_text(encoding="utf-8"))
 
+
+class InstallTests(RegistryCase):
     def test_add_remove_and_run(self):
         self.publish("leaf", "1.0.0")
         self.publish("@shop/menu", "2.1.0", {"leaf": "^1"}, code='module.exports = require("leaf")')

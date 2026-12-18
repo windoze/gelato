@@ -3,6 +3,7 @@ mod cache;
 mod commonjs;
 mod compiler;
 mod config;
+mod node;
 mod packages;
 mod pm;
 
@@ -279,4 +280,11 @@ pub unsafe extern "C" fn gelato_pm_command(args: Input) -> Output {
     });
     result.failed = status;
     result
+}
+
+/// # Safety
+/// 两个输入仅在本次调用中借用。调用方通过 gelato_oxc_free 释放结果。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gelato_node_call(op: Input, data: Input) -> Output {
+    reply(|| node::invoke(op.text()?, data.text()?))
 }

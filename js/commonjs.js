@@ -1,21 +1,20 @@
 import path from "node:path"
+import process from "node:process"
+import {system} from "gelato:node-internal"
+import "node:crypto"
+import "node:perf_hooks"
 import urlUtils from "node:url"
 
 const { __gelatoResolveRequire: resolve, __gelatoFilename: filename,
   __gelatoFactory: factory, __gelatoImportSync: importSync, __gelatoEntry: entry,
-  __gelatoCwd: cwd, __gelatoPlatform: platform, __gelatoNodeEnv: nodeEnv } = globalThis
-for (const key of ["ResolveRequire", "Filename", "Factory", "ImportSync", "Entry", "Cwd", "Platform", "NodeEnv"]) {
+} = globalThis
+for (const key of ["ResolveRequire", "Filename", "Factory", "ImportSync", "Entry", "Platform"]) {
   delete globalThis["__gelato" + key]
 }
 
 const cache = Object.create(null)
 let main
 globalThis.global = globalThis
-globalThis.process = {
-  env: { NODE_ENV: nodeEnv }, platform, cwd: () => cwd,
-  argv: ["gelato", filename(entry), ...Gelato.args],
-  nextTick(callback, ...args) { queueMicrotask(() => callback(...args)) }
-}
 
 function resolveFrom(base, name) {
   if (typeof name !== "string" || !name) throw new TypeError("Expected a module name")
@@ -33,7 +32,7 @@ function localRequire(base, parent) {
   function require(name) { return load(resolveFrom(base, name), parent) }
   require.resolve = name => {
     const url = resolveFrom(base, name)
-    if (["gelato:commonjs", "gelato:path", "gelato:process", "gelato:url"].includes(url)) return name
+    if (url.startsWith("gelato:node/") || ["gelato:commonjs", "gelato:path", "gelato:process", "gelato:url"].includes(url)) return name
     return filename(url)
   }
   require.cache = cache
@@ -50,6 +49,7 @@ export function createRequire(from) {
 }
 
 export function load(url, parent = null) {
+  if (url.startsWith("gelato:node/")) return importSync(url).default
   if (url === "gelato:commonjs") return Module
   if (url === "gelato:url") return urlUtils
   if (url === "gelato:path") return path
@@ -93,5 +93,7 @@ export function load(url, parent = null) {
   }
 }
 
-const Module = { createRequire }
+export const builtinModules = Object.freeze(system.modules)
+export const isBuiltin = name => typeof name === "string" && builtinModules.includes(name.replace(/^node:/,""))
+const Module = { createRequire, builtinModules, isBuiltin }
 export default Module

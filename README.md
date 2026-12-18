@@ -18,6 +18,14 @@ scoop build . --release -o target/gelato
 ./target/gelato examples/hello/main.js
 ~~~
 
+在 Linux x86_64 上使用 glibc 和 LLVM 22，V8 依赖和构建参数见相邻项目的 `docs/build.md`。只发布 `target/gelato` 即可。系统仍需提供 glibc、libstdc++、libgcc_s、libm 和 libatomic。不同构建环境要求的系统库版本可能不同，下面的命令可核对本机构建的要求。
+
+~~~sh
+file target/gelato
+ldd target/gelato
+readelf --version-info -W target/gelato | grep -oE 'GLIBC(XX)?_[0-9.]+' | sort -Vu
+~~~
+
 在 Windows 上使用 sco 和 python，构建输出路径改为 target/gelato.exe。[构建脚本](scripts/build_oxc.py) 使用 bridge/Cargo.lock 构建当前主机的 Rust 静态库并收集第三方声明。首次构建需要下载锁定的依赖。已有缓存时可以传 --offline。修改 Rust 源码、依赖或内嵌辅助模块后先重跑构建脚本，再执行 scoop build。发布时只需对应平台的 target/gelato 或 target/gelato.exe，运行 gelato --licenses 查看内嵌声明。应用自己的脚本和资源仍由应用提供。
 
 [示例入口](examples/hello/main.js) 导入 [math.js](examples/hello/math.js)，调用加法函数，再等待 100 毫秒。
@@ -47,6 +55,8 @@ gelato add clsx
 gelato remove clsx
 gelato app.js
 gelato app.ts
+gelato -e 'console.log(process.argv[1])' Hello
+gelato -p 'require("node:path").basename(process.cwd())'
 gelato run --no-cache app.tsx
 gelato run app.mjs arg1 "two words"
 gelato --help
@@ -54,11 +64,56 @@ gelato --version
 ~~~
 
 - 入口路径相对于启动目录。脚本参数保存在只读的 Gelato.args 中，Gelato.version 是运行时版本。使用 gelato -- -example.js 运行以连字符开头的文件名。
+- `-e` 或 `--eval` 在内存中运行 JavaScript 模块，`-p` 或 `--print` 计算并输出表达式。支持顶层 await、相对导入和 require。首个附加参数位于 `process.argv[1]`。脚本内的 `node -e` 和 `node -p` 也可使用这两个入口。
 - 源码按 UTF-8 读取，支持 ES 模块和 CommonJS。相对导入从引用方目录查找，支持省略常见扩展名，也可传入绝对路径或本地 file:/// URL。静态导入与动态导入共享按规范文件 URL 建立的缓存，import.meta.url 返回该地址。
 - console.log、info 和 debug 写入标准输出，warn 和 error 写入标准错误。支持 setTimeout、clearTimeout、queueMicrotask 和顶层 await。入口完成后仍会执行未取消的定时器。
-- 成功退出码为 0。脚本错误、未处理的拒绝或没有活跃任务的未完成顶层 await 返回 1。命令行用法错误返回 2。
+- 正常执行退出码为 0，脚本可通过 process.exitCode 指定退出码。脚本错误、未处理的拒绝或没有活跃任务的未完成顶层 await 返回 1。命令行用法错误返回 2。
 
 文件读取是同步操作，暂不支持远程模块加载。事件循环以定时器、进行中的网络操作、WebSocket、监听器和 V8 报告的后台工作为存活依据，单独的等待中 Promise 或 Atomics.waitAsync 不会保持进程运行。循环依赖中若顶层 await 等待同一组模块完成求值，程序会报告未完成的 await 及其位置。
+
+## 初始化项目和运行脚本
+
+~~~sh
+gelato init my-app
+cd my-app
+gelato run
+gelato run start
+~~~
+
+`init` 默认使用当前目录，也支持 `--name`、`-y` 和 `--yes`。它创建带有 `start` 脚本的私有项目，沿用已有的常用入口文件。没有入口时生成 `index.ts`。如果已经存在 `package.json`，命令会退出并保留原文件。
+
+`gelato run` 列出最近项目中的脚本。`gelato run test -- "two words"` 按顺序运行清单中的 `pretest`、`test` 和 `posttest`，只给主脚本传入额外参数。第一条失败的命令会中止后续步骤，并将退出码交给调用方。缺少脚本时可用 `--if-present` 跳过。没有同名脚本的文件仍可通过 `gelato run app.ts` 运行，也可以直接用 `gelato app.ts`。
+
+在 macOS 和 Linux 上，脚本由 `/bin/sh` 在脚本所属目录执行。子进程的 PATH 包含项目和祖先目录的 `node_modules/.bin`，以及指向当前可执行文件的临时 `gelato` 和 `node` 链接。对于本地链接的 JS 和 TS 命令，即使源文件没有执行权限，也会通过临时脚本运行，保留原文件权限。提供 `INIT_CWD`、`npm_package_json`、`npm_package_name`、`npm_package_version`、`npm_lifecycle_event` 等环境变量。调用操作系统命令时，仍需系统提供对应工具。
+
+## 运行包命令和更新依赖
+
+~~~sh
+gelato x semver@7.7.2 -i minor 1.7.0
+gelato add -D semver
+gelato x --no-install semver -r '^1' 1.2.0 2.0.0
+gelato update semver
+gelato update --latest semver
+~~~
+
+- `x` 优先查找本地命令。指定包版本或未找到本地命令时，从仓库解析包并将依赖装入临时目录。运行结束删除临时目录，全局缓存可以复用。命令在原工作目录执行，不会为临时包修改项目清单或锁文件。一个包有多个命令时可以使用 `gelato x --package 包名 命令名 参数`。
+- `--no-install` 仅使用本地已安装的命令。`--offline` 可以利用全局缓存完成临时安装。JS 和 TS 命令由当前 Gelato 执行。调用 `run` 或 `x` 会执行脚本或包中的代码，请只运行受信任的项目和包。
+- `update` 不带包名时重新解析当前项目的依赖，指定包名时只刷新相应请求和必要的传递依赖。默认保留清单中的版本范围，精确版本仍锁在原版本。`--latest` 使用仓库的 latest 标签，并相应修改清单中的版本约束。可结合 `--offline`、`-w` 或 `--workspaces` 使用。
+
+## Workspaces
+
+根清单的 `workspaces` 可以是路径数组，也可以是带 `packages` 数组的对象。支持 `packages/*`、`apps/**` 和 `!packages/ignore` 等模式。成员名称必须唯一。兼容的本地版本优先，`workspace:*`、`workspace:^`、`workspace:~` 和 `workspace:^1.0.0` 等显式引用要求本地成员存在且版本匹配。
+
+[示例项目](examples/workspaces/package.json) 中，`@shop/app` 引用 `@shop/menu` 的 TypeScript 源码。构建本项目后可以在 Gelato 仓库根目录执行以下命令，全程无需连接 npm。
+
+~~~sh
+cd examples/workspaces
+../../target/gelato install --offline --frozen-lockfile
+../../target/gelato run --workspaces check
+../../target/gelato run -w @shop/app start
+~~~
+
+工作区共用根目录的 `gelato.lock`，锁定各成员的相对路径、版本和依赖。根目录 `node_modules` 链接到成员源码，兼容的外部依赖会提升，不同版本可同时安装在对应的成员目录。命令可以从成员目录启动，也可在根目录用 `-w 包名` 或 `--workspace 相对路径` 选择成员。比如 `gelato add -w @shop/app clsx` 只修改应用清单。`gelato run --workspaces check` 按依赖顺序串行执行各成员的脚本，遇到循环按名称打破平局。
 
 ## 安装 npm 依赖
 
@@ -111,7 +166,7 @@ cd examples/packages
 
 安装器先在项目内的临时目录校验归档、解包并检查包名和版本，再替换受管目录、清单及锁文件。替换失败时尝试回滚。受管包和命令记录在 `node_modules/.gelato-state.json`。同一缓存根目录下，对同一项目的操作串行执行。不要手动修改受管包中的文件。
 
-仓库和压缩包使用 HTTPS，本机回环地址还允许 HTTP。安装器不执行生命周期脚本，拒绝归档中的越界路径、链接和特殊文件。当前只处理 npm 仓库中的包，暂不处理工作区、Git、本地路径依赖、私有仓库认证或需要安装脚本编译的原生扩展。Gelato 启动应用时不会自动下载缺失的包。
+仓库和压缩包使用 HTTPS，本机回环地址还允许 HTTP。安装器不执行生命周期脚本，拒绝归档中的越界路径、链接和特殊文件。当前支持 npm 仓库中的包和本地工作区，暂不处理 Git、本地路径依赖、私有仓库认证或需要安装脚本编译的原生扩展。Gelato 启动应用时不会自动下载缺失的包。
 
 ## npm 包与 CommonJS
 
@@ -135,7 +190,24 @@ console.log(require.resolve("clsx"))
 - 从 ES 模块导入 CommonJS 时，默认导出是 `module.exports`，可静态识别的属性和转导出提供命名导出快照。动态生成的键或运行中更新的属性请通过默认导出访问。`import data from "./data.json" with { type: "json" }` 与 `require("./data.json")` 共享同一对象，也允许省略 JSON 导入属性。
 - 在 JS、TS 和 JSX 的 ES 模块中，未被局部声明覆盖的 `require` 自动绑定到当前文件，也可以显式使用 `createRequire(import.meta.url)`。同步加载 ES 模块返回命名空间，若模块显式导出 `"module.exports"` 则返回该值。依赖图包含顶层 `await` 时，`require` 会在执行前抛出 `ERR_REQUIRE_ASYNC_MODULE`，请改用 `await import(...)`。
 
-提供部分 Node.js 兼容接口，包括 `node:module` 的 `createRequire`、`node:path` 常用路径函数、`node:url` 的 `URL`、`fileURLToPath`、`pathToFileURL` 以及 `node:process`。这些模块也接受无前缀名称。全局 `process` 提供 `argv`、`platform`、`cwd()`、基于微任务的 `nextTick()`，以及只预置 `NODE_ENV` 的 `env`，默认值为 `production`。依赖其他 Node 内置模块、原生 `.node` 扩展或完整 Node 进程接口的包可能无法运行。
+## Node.js 兼容接口
+
+支持 `node:` 前缀和裸名称。ES 模块和 CommonJS 共享同一组内置模块。通过 `node:module` 的 `builtinModules` 和 `isBuiltin` 查询已提供的入口。当前实现覆盖下表中的常见用法，不能保证所有 Node 应用都能直接运行。
+
+| 模块 | 已实现的主要能力 |
+| --- | --- |
+| module、path、url | createRequire、路径拼接与解析、本地文件 URL 和路径互转 |
+| process、os、perf_hooks | 参数、环境变量快照、工作目录、标准输入输出、错误输出、退出码、进程与主机信息、hrtime 和 performance.now |
+| buffer、string_decoder | Uint8Array 派生的 Buffer、UTF-8、十六进制、Base64、整数和浮点读写、跨块 UTF-8 解码 |
+| fs、fs/promises | 文件读写、标准输入输出描述符、追加、复制、移动、删除、目录遍历、元数据、链接及常用同步、回调和 Promise 接口 |
+| events、timers、timers/promises | EventEmitter、once、异步事件迭代、定时器和可取消的延时 Promise |
+| stream、stream/promises | Readable、Writable、Duplex、Transform、PassThrough、pipeline、finished、Web Streams 转换 |
+| http、https | 基于 Gelato.serve 和 fetch 的 createServer、request、get、请求和响应流，HTTPS 服务使用 PEM 证书与私钥 |
+| crypto | SHA-1、SHA-256、SHA-384、SHA-512 摘要和 HMAC、随机字节、UUID、getRandomValues、subtle.digest |
+| assert、assert/strict、util、util/types、querystring | 常用断言、promisify、callbackify、格式化、类型判断及查询字符串编解码 |
+| child_process | spawnSync、execFileSync、execSync |
+
+文件系统的回调和 Promise 接口目前用微任务调度同步磁盘操作，读文件流会先读取完整文件。HTTP 客户端发送前会缓冲请求正文。部分流、计时器、错误类型和事件顺序与 Node 有差别。尚未提供原生扩展、完整的套接字与 TLS API、异步子进程、worker_threads 和完整 Web Crypto。脚本可访问当前用户的文件与环境变量，也可启动子进程，只应运行可信代码。`NODE_ENV` 未设置时默认为 `production`。
 
 ## React 服务端渲染
 
@@ -451,9 +523,13 @@ python3 tests/cli.py target/gelato -v
 python3 tests/typescript.py target/gelato -v
 python3 tests/packages.py target/gelato -v
 python3 tests/install.py target/gelato -v
+python3 tests/commands.py target/gelato -v
+python3 tests/node.py target/gelato -v
 python3 tests/http_runtime.py target/gelato -v
 python3 tests/live.py target/gelato -v
 ~~~
+
+命令测试会清空 PATH，验证内联模块、脚本生命周期、参数转义、临时运行、离线缓存、工作区链接与更新。Node 接口测试涵盖 ESM 与 CommonJS 共享内置模块、标准输入输出、管道与定时器、文件、Buffer、哈希、事件、子进程、流和 HTTP 客户端及服务端。
 
 包管理测试使用本机回环仓库和隔离的临时目录，覆盖安装、修改清单、版本冲突、锁文件、离线重装、并发缓存、归档校验和独立可执行文件。包加载测试覆盖条件导出、嵌套依赖、CommonJS 循环、跨模块格式互操作、JSON、React Hooks、Suspense 和无外部依赖的单文件执行。TypeScript 测试覆盖混合模块、JSX 运行时、配置继承、别名、装饰器、堆栈映射、缓存失效、并发写入和单文件运行。Scoop 测试覆盖模块身份、中文和空格路径、参数和定时器。Python 测试用独立的临时目录启动真实的可执行文件，核对输出、退出码、异步顺序和错误诊断。HTTP 集成测试只使用本机回环地址和系统分配的端口，覆盖与 Python 客户端、服务器的互操作，以及同进程并发请求、异常处理、大小限制和关闭行为。
 

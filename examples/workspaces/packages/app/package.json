@@ -1,0 +1,7 @@
+{
+  "name": "@shop/app",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@shop/menu": "workspace:^" },
+  "scripts": { "start": "gelato main.ts", "check": "gelato main.ts" }
+}

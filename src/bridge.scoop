@@ -30,3 +30,17 @@ fun takeBridgeText(result: BridgeOutput): String {
         }
     }
 }
+
+@Extern(name = "gelato_node_call")
+private fun nodeCall(operation: BridgeInput, input: BridgeInput): BridgeOutput
+
+fun nodeOperation(operation: String, input: String): String = borrowInput<String>(operation) { op ->
+    borrowInput<String>(input) { data ->
+        @Unsafe {
+            val result = nodeCall(op, data)
+            val text = takeBridgeText(result)
+            if (result.failed != 0) throw IllegalArgumentException(Some(text))
+            return@borrowInput text
+        }
+    }
+}

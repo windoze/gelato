@@ -1,7 +1,6 @@
 package gelato
 
 import scoop.compiler.includeStr
-import scoop.platform.env.environmentVariable
 import scoop.v8.*
 import scoop.platform.fs.*
 import scoop.platform.system.OperatingSystem
@@ -83,8 +82,9 @@ private fun loadModule(compiler: Transpiler, url: String): String {
     if (url == "gelato:commonjs") return includeStr("../js/commonjs.js")
     if (url == "gelato:url") return includeStr("../js/url.js")
     if (url == "gelato:path") return includeStr("../js/path.js")
-    if (url == "gelato:process")
-        return "export default process; export const {env,argv,cwd,nextTick,platform}=process"
+    if (url == "gelato:process") return includeStr("../js/node/process.js")
+    if (url == "gelato:node-internal") return includeStr("../js/node/internal.js")
+    if (url.startsWith("gelato:node/")) return compiler.builtin(url)
     if (url.startsWith("gelato:oxc/")) return compiler.helper(url)
     val source = readModule(compiler, url)
     if (url.endsWith(".ts") || url.endsWith(".mts") || url.endsWith(".tsx") || url.endsWith(".jsx"))
@@ -103,10 +103,28 @@ private fun factory(js: JsRuntime, compiler: Transpiler, url: String): JsValue {
     return js.eval("(function(exports,require,module,__filename,__dirname){" + code + "\n})", url)
 }
 
-fun installModules(js: JsRuntime, compiler: Transpiler) {
+// 使用启动目录下的虚拟入口，让内联代码和文件入口共享模块解析规则。
+fun evalModuleUrl(): String {
+    val dir = Path.fromString(".").canonicalize().decodeUtf8()
+    return fileUrl(Path.fromString(dir + "/[eval].mjs"))
+}
+
+fun defineEvalModule(js: JsRuntime, compiler: Transpiler, url: String, source: String) {
+    // 内联模式没有文件参数，process.argv[1] 是脚本的第一个参数。
+    js.eval("process.argv.splice(1, 1); void 0").close()
+    val facade = compiler.facade(filename(url), source, false)
+    js.defineModule(url, if (facade == "") source else facade)
+}
+
+fun installModules(js: JsRuntime, compiler: Transpiler, inlineUrl: String) {
     js
         .setModuleLoaderWithAttributes(
-            { name, base -> resolveModule(compiler, name, base) },
+            { name, base ->
+                if (inlineUrl != "" && name == inlineUrl)
+                    inlineUrl
+                else
+                    resolveModule(compiler, name, base)
+            },
             { url -> loadModule(compiler, url) }
         ) { url, key, value ->
             if (key != "type" || value != "json" || !url.endsWith(".json"))
@@ -128,12 +146,10 @@ fun installModules(js: JsRuntime, compiler: Transpiler) {
         .registerFunction("__gelatoImportSync") { args ->
             js.importModuleSync(args[0].asString()).value
         }
-    js.set("__gelatoCwd", JsValue.Text(Path.fromString(".").canonicalize().decodeUtf8()))
     js
-        .set(
-            "__gelatoNodeEnv",
-            JsValue.Text(environmentVariable("NODE_ENV")?.decodeUtf8Lossy() ?: "production")
-        )
+        .registerBinaryFunction("__gelatoNode") { op, args ->
+            JsValue.Text(nodeOperation(op.asString(), args.asString()))
+        }
     js
         .set(
             "__gelatoPlatform",

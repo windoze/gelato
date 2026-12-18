@@ -1,0 +1,8 @@
+{
+  "name": "gelato-workspaces",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "start": "gelato run -w @shop/app start"
+  }
+}

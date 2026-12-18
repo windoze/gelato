@@ -1,5 +1,6 @@
 use crate::commonjs::Analysis;
 use crate::config::{self, Configs};
+use crate::node;
 use oxc_resolver::{ResolveError, ResolveOptions, Resolver};
 use std::{
     collections::HashMap,
@@ -10,6 +11,9 @@ pub const HELPER_MODULE: &str = "gelato:oxc/";
 const VENDOR: &str = "gelato:vendor/";
 
 pub fn builtin_source(id: &str) -> Option<&'static str> {
+    if let Some(name) = id.strip_prefix(node::PREFIX) {
+        return node::source(name);
+    }
     Some(match id.strip_prefix(VENDOR)? {
         "react" => include_str!("../vendor/react/react.production.js"),
         "react/jsx-runtime" => include_str!("../vendor/react/react-jsx-runtime.production.js"),
@@ -96,6 +100,7 @@ impl Packages {
         require: bool,
     ) -> Result<String, String> {
         match name {
+            "gelato:node-internal" => return Ok(name.into()),
             "gelato:jsx" | "gelato:jsx/jsx-runtime" | "gelato:jsx/jsx-dev-runtime" => {
                 return Ok("gelato:jsx".into());
             }
@@ -126,6 +131,13 @@ impl Packages {
                 return Ok(format!("{HELPER_MODULE}{key}"));
             }
             return Err(format!("Invalid Oxc helper: {name}"));
+        }
+        let builtin = name
+            .strip_prefix("node:")
+            .or_else(|| name.strip_prefix(node::PREFIX))
+            .unwrap_or(name);
+        if node::source(builtin).is_some() {
+            return Ok(format!("{}{builtin}", node::PREFIX));
         }
         if name.starts_with("node:") {
             return Err(format!("Unsupported Node built-in: {name}"));
