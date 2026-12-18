@@ -172,6 +172,57 @@ class DevelopmentTests(unittest.TestCase):
             console.log("ok")
         """)
 
+    def test_upgrade_response(self):
+        self.js(r"""
+            import http from "node:http"
+            import net from "node:net"
+            import {once} from "node:events"
+            const server=net.createServer(socket=>socket.once("data",bytes=>{
+              const path=bytes.toString().split(" ")[1]
+              if(path==="/accept"){
+                socket.write(Buffer.concat([
+                  Buffer.from("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n"),
+                  Buffer.from([0,255,128])
+                ]))
+              } else if(path==="/fixed"){
+                socket.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 6\r\n\r\ndenied")
+              } else {
+                socket.write("HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 426 Upgrade Required\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nno!")
+                socket.write("\r\n0\r\nX-Reason: protocol\r\n\r\n")
+              }
+            }))
+            server.listen(0,"127.0.0.1")
+            await once(server,"listening")
+            const base="http://127.0.0.1:"+server.address().port
+            const options={headers:{Connection:"Upgrade",Upgrade:"echo"}}
+            const [res,socket,head]=await once(http.get(base+"/accept",options),"upgrade")
+            assert.equal(res.statusCode,101)
+            let data=head
+            while(data.length<3)data=Buffer.concat([data,(await once(socket,"data"))[0]])
+            assert.equal(data.toString("hex"),"00ff80")
+            socket.destroy()
+            for (const path of ["/fixed","/chunked"]){
+              const req=http.get(new URL(path,base),options)
+              let hint
+              req.on("information",info=>{hint=info.statusCode})
+              const [response]=await once(req,"response")
+              let body=""
+              for await(const bytes of response)body+=bytes
+              assert(response.complete)
+              if(path==="/fixed"){
+                assert.equal(response.statusCode,403)
+                assert.equal(body,"denied")
+              }else{
+                assert.equal(hint,103)
+                assert.equal(response.statusCode,426)
+                assert.equal(body,"no!")
+                assert.equal(response.trailers["x-reason"],"protocol")
+              }
+            }
+            server.close()
+            console.log("ok")
+        """)
+
     def test_keep_alive_chunked_and_upgrade(self):
         self.js(r"""
             import http from "node:http"
@@ -194,6 +245,20 @@ class DevelopmentTests(unittest.TestCase):
             assert(s.indexOf("101 Switching")>s.indexOf("ok-abc"))
             assert(s.endsWith("end"))
             server.close()
+            console.log("ok")
+        """)
+
+    def test_watch_flags(self):
+        for args in (["--watch"], ["run", "--watch", "--tsconfig"],
+                     ["--watch", "--unknown", "file.js"], ["--watch", "--tsconfig=", "file.js"]):
+            result = subprocess.run([self.binary, *args], cwd=self.root, env=self.env,
+                                    capture_output=True, timeout=5, text=True)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn("--watch", result.stderr)
+        self.js("""
+            import {spawnSync} from "node:child_process"
+            const r=spawnSync(process.execPath,["-p","Gelato.args[0]","--watch"],{encoding:"utf8"})
+            assert.equal(r.stdout.trim(),"--watch")
             console.log("ok")
         """)
 

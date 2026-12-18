@@ -21,7 +21,10 @@ def browser_test(base, root):
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
             for before, after in [("Scoops", "Gelato"), ("Gelato", "Scoops")]:
-                page.goto(base)
+                # Rendering can finish before the new HMR WebSocket is ready.
+                with page.expect_event("console", predicate=lambda msg: msg.text == "[vite] connected.",
+                                       timeout=15000):
+                    page.goto(base)
                 page.get_by_role("button", name=before + " 0").click()
                 page.get_by_role("button", name=before + " 1").wait_for()
                 app = root / "App.jsx"

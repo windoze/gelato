@@ -117,10 +117,71 @@ export class ServerResponse extends OutgoingMessage {
   }
 }
 
+// Parse both ordinary requests and the body of a refused upgrade. Leave any
+// pipelined bytes untouched, and never treat a successful upgrade as HTTP data.
+class BodyReader {
+  constructor(message,{response=false,emptyBody=false}={}){
+    this.message=message
+    const length=message.headers["content-length"], encoding=message.headers["transfer-encoding"]
+    if(encoding!==undefined&&(encoding.toLowerCase()!=="chunked"||length!==undefined))throw new Error("Invalid transfer encoding")
+    if(length!==undefined&&(!/^\d+$/.test(length)||!Number.isSafeInteger(+length)))throw new Error("Invalid content length")
+    this.chunked=!!encoding
+    this.untilClose=response&&!emptyBody&&!encoding&&length===undefined
+    this.remaining=this.untilClose?Infinity:Number(length??0)
+    this.phase=emptyBody?"complete":this.chunked?"size":"body"
+  }
+  consume(buffer,discard=false){
+    while(true){
+      if(this.phase==="size"){
+        const i=buffer.indexOf("\r\n")
+        if(i>8192||i<0&&buffer.length>8192)throw new Error("Chunk header too large")
+        if(i<0)return buffer
+        const size=buffer.toString("latin1",0,i).split(";")[0]
+        if(!/^[a-f\d]+$/i.test(size)||!Number.isSafeInteger(parseInt(size,16)))throw new Error("Invalid chunk")
+        this.remaining=parseInt(size,16)
+        buffer=buffer.subarray(i+2)
+        this.phase=this.remaining?"body":"trailers"
+      }
+      if(this.phase==="trailers"){
+        const n=buffer.indexOf("\r\n")===0?0:buffer.indexOf("\r\n\r\n")
+        if((n<0?buffer.length:n)>16384)throw new Error("Trailers too large")
+        if(n<0)return buffer
+        if(n)for(const line of buffer.toString("latin1",0,n).split("\r\n")){
+          const i=line.indexOf(":")
+          if(i>0)this.message.trailers[line.slice(0,i).toLowerCase()]=line.slice(i+1).trim()
+        }
+        buffer=buffer.subarray(n?n+4:2)
+        this.phase="complete"
+      }
+      if(this.phase==="body"){
+        if(this.remaining){
+          if(!buffer.length)return buffer
+          const part=buffer.subarray(0,Math.min(buffer.length,this.remaining))
+          buffer=buffer.subarray(part.length)
+          this.remaining-=part.length
+          if(!discard&&!this.message.push(part)){
+            this.message.socket.pause()
+            return buffer
+          }
+          if(this.remaining)return buffer
+        }
+        this.phase=this.chunked?"delimiter":"complete"
+      }
+      if(this.phase==="delimiter"){
+        if(buffer.length<2)return buffer
+        if(buffer[0]!==13||buffer[1]!==10)throw new Error("Invalid chunk terminator")
+        buffer=buffer.subarray(2)
+        this.phase="size"
+      }
+      if(this.phase==="complete")return buffer
+    }
+  }
+}
+
 // Keep pipelined requests ordered. An upgrade transfers all subsequent bytes,
 // including the unread head, to the application exactly once.
 function serveSocket(server,socket) {
-  let buffer=empty,req,res,remaining=0,chunked=false,phase="headers",active=false
+  let buffer=empty,req,res,body,phase="headers",active=false
   const clientError=error=>{
     if(!server.emit("clientError",error,socket))socket.destroy()
   }
@@ -139,7 +200,7 @@ function serveSocket(server,socket) {
       socket.end(()=>socket.destroy())
       return
     }
-    req=res=null
+    req=res=body=null
     phase="headers"
     socket._httpIdle=true
     socket.setTimeout(server.keepAliveTimeout)
@@ -173,58 +234,17 @@ function serveSocket(server,socket) {
             if(!server.emit(event,req,socket,buffer))socket.destroy()
             return
           }
-          const length=headers["content-length"],encoding=headers["transfer-encoding"]
-          if(encoding!==undefined&&(encoding.toLowerCase()!=="chunked"||length!==undefined))throw new Error("Invalid transfer encoding")
-          if(length!==undefined&&(!/^\d+$/.test(length)||!Number.isSafeInteger(+length)))throw new Error("Invalid content length")
-          chunked=!!encoding
-          remaining=Number(length??0)
-          phase=chunked?"size":"body"
+          body=new BodyReader(req)
+          phase="body"
           res=new ServerResponse(req)
           res.once("finish",finish)
           req._read=()=>{if(phase==="body"){socket.resume();drain()}}
           if(headers.expect?.toLowerCase()==="100-continue")res.writeContinue()
           server.emit("request",req,res)
         }
-        if(phase==="size"){
-          const i=buffer.indexOf("\r\n")
-          if(i>8192||i<0&&buffer.length>8192)throw new Error("Chunk header too large")
-          if(i<0)return
-          const size=buffer.toString("latin1",0,i).split(";")[0]
-          if(!/^[a-f\d]+$/i.test(size)||!Number.isSafeInteger(parseInt(size,16)))throw new Error("Invalid chunk")
-          remaining=parseInt(size,16)
-          buffer=buffer.subarray(i+2)
-          phase=remaining?"body":"trailers"
-        }
-        if(phase==="trailers"){
-          const n=buffer.indexOf("\r\n")===0?0:buffer.indexOf("\r\n\r\n")
-          if(n<0&&buffer.length>16384)throw new Error("Trailers too large")
-          if(n<0)return
-          if(n)for(const line of buffer.toString("latin1",0,n).split("\r\n")){
-            const i=line.indexOf(":")
-            if(i>0)req.trailers[line.slice(0,i).toLowerCase()]=line.slice(i+1).trim()
-          }
-          buffer=buffer.subarray(n?n+4:2)
-          phase="complete"
-        }
         if(phase==="body"){
-          if(remaining){
-            if(!buffer.length)return
-            const part=buffer.subarray(0,remaining)
-            buffer=buffer.subarray(part.length)
-            remaining-=part.length
-            if(!res.writableFinished&&!req.push(part)){socket.pause();return}
-            if(remaining)continue
-          }
-          phase=chunked?"delimiter":"complete"
-        }
-        if(phase==="delimiter"){
-          if(buffer.length<2)return
-          if(buffer[0]!==13||buffer[1]!==10)throw new Error("Invalid chunk terminator")
-          buffer=buffer.subarray(2)
-          phase="size"
-          continue
-        }
-        if(phase==="complete"){
+          buffer=body.consume(buffer,res.writableFinished)
+          if(body.phase!=="complete")return
           phase="waiting"
           socket.pause()
           req.complete=true
@@ -299,7 +319,7 @@ export class ClientRequest extends OutgoingMessage {
     if(typeof input==="string"||input instanceof URL){this.url=String(input)}
     else{
       opts={...input,...opts}
-      this.url=(opts.protocol||protocol)+"//"+(opts.hostname||opts.host||"localhost")+(opts.port?":"+opts.port:"")+(opts.path||"/")
+      this.url=(opts.protocol||protocol)+"//"+(opts.hostname||opts.host||"localhost")+(opts.port?":"+opts.port:"")+(opts.method?.toUpperCase()==="CONNECT"?"/":opts.path||"/")
     }
     this._options=opts||{}
     this.method=(opts?.method||"GET").toUpperCase()
@@ -316,36 +336,74 @@ export class ClientRequest extends OutgoingMessage {
     const hostname=url.hostname.replace(/^\[|\]$/g,"")
     const secure=url.protocol==="https:"
     const connect={host:hostname,port:Number(url.port||(secure?443:80)),ca:this._options.ca,servername:this._options.servername||hostname}
+    const target=this.method==="CONNECT"?this._options.path||url.host:this._options.path??url.pathname+url.search
+    if(/[^\x21-\x7e]/.test(target))throw new TypeError("Invalid HTTP request target")
     const socket=this.socket=secure?tls.connect(connect):net.connect(connect)
-    let buffer=empty
+    let buffer=empty,body
     const fail=e=>this.destroy(e)
+    const cancel=()=>socket.destroy(this.signal.reason)
+    const detach=()=>{
+      socket.off("data",data).off("end",end).off("error",fail)
+      this.signal.removeEventListener("abort",cancel)
+    }
+    const finish=()=>{
+      detach()
+      body.message.complete=true
+      body.message.push(null)
+      socket.destroy()
+    }
+    const end=()=>{
+      if(body?.untilClose)return finish()
+      const error=new Error("Connection closed before the HTTP response completed")
+      if(body){
+        body.message.aborted=true
+        body.message.emit("aborted")
+        body.message.push(null)
+      }
+      socket.destroy(error)
+    }
+    const drain=()=>{
+      try{
+        while(!body){
+          const h=parseHead(buffer,true,this._options.maxHeaderSize)
+          if(!h)return
+          const incoming=new IncomingMessage(h,socket)
+          buffer=buffer.subarray(h.offset)
+          if(h.code===101 || this.method==="CONNECT" && h.code>=200 && h.code<300){
+            socket.pause()
+            detach()
+            incoming.complete=true
+            incoming.push(null)
+            if(!this.emit(this.method==="CONNECT"?"connect":"upgrade",incoming,socket,buffer))socket.destroy()
+            return
+          }
+          if(h.code<200){
+            if(h.code===100)this.emit("continue")
+            this.emit("information",incoming)
+            continue
+          }
+          body=new BodyReader(incoming,{response:true,emptyBody:this.method==="HEAD"||[204,304].includes(h.code)})
+          incoming._read=()=>{if(!incoming.complete){socket.resume();drain()}}
+          if(!this.emit("response",incoming))incoming.resume()
+        }
+        buffer=body.consume(buffer)
+        if(body.phase==="complete")finish()
+      }catch(e){socket.destroy(e)}
+    }
     const data=chunk=>{
       buffer=buffer.length?Buffer.concat([buffer,chunk]):chunk
-      let h
-      try{h=parseHead(buffer,true)}catch(e){socket.destroy(e);return}
-      if(!h)return
-      const incoming=new IncomingMessage(h,socket)
-      socket.off("data",data)
-      const head=buffer.subarray(h.offset)
-      if(h.code===101 || this.method==="CONNECT" && h.code>=200 && h.code<300){
-        socket.pause()
-        socket.off("error",fail)
-        incoming.complete=true
-        incoming.push(null)
-        if(!this.emit(this.method==="CONNECT"?"connect":"upgrade",incoming,socket,head))socket.destroy()
-      }else{
-        this.emit("response",incoming)
-        if(head.length)incoming.push(head)
-        socket.on("data",chunk=>incoming.push(chunk))
-        socket.once("end",()=>{incoming.complete=true;incoming.push(null)})
-      }
+      drain()
     }
-    socket.on("error",fail).on("data",data)
+    socket.on("error",fail).on("end",end).on("data",data)
+    socket.once("close",detach)
+    if(this.signal.aborted)queueMicrotask(cancel)
+    else this.signal.addEventListener("abort",cancel,{once:true})
     this.emit("socket",socket)
-    const target=this.method==="CONNECT"?this._options.path:url.pathname+url.search
     let head=this.method+" "+target+" HTTP/1.1\r\n"
     if(!this.hasHeader("host"))this.setHeader("host",url.host)
-    if(!this.hasHeader("connection"))this.setHeader("connection","Upgrade")
+    if(!this.hasHeader("connection")&&this.method!=="CONNECT")this.setHeader("connection","Upgrade")
+    if(this._chunks.length&&!this.hasHeader("content-length"))
+      this.setHeader("content-length",this._chunks.reduce((n,c)=>n+c.length,0))
     for(const [name,value] of this._headers)head+=name+": "+value+"\r\n"
     this.headersSent=true
     socket.write(Buffer.concat([Buffer.from(head+"\r\n","latin1"),...this._chunks]),done)

@@ -174,19 +174,20 @@ pub fn command(mut args: Vec<&str>) -> (i32, String) {
                 args.remove(i);
             }
             "--no-cache" => i += 1,
-            "--tsconfig" => i += 2,
+            "--tsconfig" if args.get(i + 1).is_some_and(|v| !v.is_empty()) => i += 2,
             "--" => {
                 i += 1;
                 break;
             }
-            v if v.starts_with("--tsconfig=") => i += 1,
+            v if v.starts_with("--tsconfig=") && v != "--tsconfig=" => i += 1,
+            flag if found => return (2, format!("Invalid option for --watch: {flag}")),
             _ => break,
         }
     }
     if !found {
         return (-1, String::new());
     }
-    let Some(entry) = args.get(i) else {
+    let Some(entry) = args.get(i).filter(|v| !v.is_empty()) else {
         return (2, "--watch requires a file".into());
     };
     #[cfg(unix)]
