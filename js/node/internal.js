@@ -21,14 +21,17 @@ export function syncBuiltinESMExports(){ for (const update of updates) update() 
 const active = new Map()
 let timer, delay = 1
 function schedule() {
-  if (timer === undefined && Array.from(active.values()).some(x => x.ref)) {
+  if (timer !== undefined) return
+  for (const sub of active.values()) if (sub.ref) {
     timer = setTimeout(pump, delay)
+    break
   }
 }
 function pump() {
   timer = undefined
   const batch = host("poll")
-  delay = batch.length ? 1 : Math.min(8, delay * 2)
+  // Yield to the event loop between batches. Only back off on an empty poll.
+  delay = batch.length ? 0 : Math.min(8, Math.max(1, delay * 2))
   for (const [id, type, data] of batch) {
     const sub = active.get(id)
     if (!sub) continue

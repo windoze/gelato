@@ -10,7 +10,11 @@ export const STATUS_CODES={100:"Continue",101:"Switching Protocols",200:"OK",201
 const token=(value,name)=>value?.toLowerCase().split(",").some(t=>t.trim()===name)
 const empty=Buffer.alloc(0)
 function parseHead(buffer, response=false, limit=16384){
-  const end=buffer.indexOf("\r\n\r\n")
+  let end=0
+  while((end=Uint8Array.prototype.indexOf.call(buffer,13,end))!==-1){
+    if(buffer[end+1]===10&&buffer[end+2]===13&&buffer[end+3]===10)break
+    end++
+  }
   if((end===-1?buffer.length:end+4)>limit)throw new Error("HTTP headers too large")
   if(end===-1)return null
   const meta=host("httpHead",buffer.subarray(0,end+4).toString("base64"),response)
@@ -93,6 +97,10 @@ export class ServerResponse extends OutgoingMessage {
   }
   writeContinue(){this.socket.write("HTTP/1.1 100 Continue\r\n\r\n")}
   flushHeaders(){
+    const head=this._prepareHead()
+    if(head)this.socket.write(head)
+  }
+  _prepareHead(){
     if(this.headersSent)return
     const code=this.statusCode,reason=this.statusMessage??STATUS_CODES[code]??""
     if(!Number.isInteger(code)||code<100||code>999||/[\r\n]/.test(reason))throw new Error("Invalid HTTP status")
@@ -107,12 +115,21 @@ export class ServerResponse extends OutgoingMessage {
     let head="HTTP/1.1 "+code+" "+reason+"\r\n"
     for(const [k,v] of this._headers)head+=k+": "+v+"\r\n"
     this.headersSent=true
-    this.socket.write(head+"\r\n","latin1")
+    return Buffer.from(head+"\r\n","latin1")
   }
   _write(chunk,enc,done){
-    this.flushHeaders()
-    if(this._empty||!chunk.length)return done()
+    const head=this._prepareHead()
+    if(this._empty||!chunk.length){
+      if(head)this.socket.write(head,done)
+      else done()
+      return
+    }
     if(this._chunked)chunk=Buffer.concat([Buffer.from(chunk.length.toString(16)+"\r\n"),chunk,Buffer.from("\r\n")])
+    // Coalesce small responses without copying a large streaming body.
+    if(head){
+      if(chunk.length<=16384)chunk=Buffer.concat([head,chunk])
+      else this.socket.write(head)
+    }
     this.socket.write(chunk,done)
   }
   _final(done){

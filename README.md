@@ -2,9 +2,13 @@
 
 Gelato 用 Scoop、V8 和 Oxc 运行本地 JavaScript、TypeScript、JSX、TSX 模块和 HTTP 服务。V8、Oxc、Oxc Resolver、包管理器、React、React DOM 服务端渲染器、辅助模块和启动脚本都编入单个可执行文件。安装依赖和运行应用无需另外安装 Rust、Node.js、npm、Bun 或 tsc。当前版本仅用于受信任的本地脚本。
 
+[启动、UTF-8 与 HTTP 性能分析](docs/performance.md)记录了分段测量、底层开销和复测方法。
+
 ## 构建和运行
 
-构建需要 Scoop 0.1.0-alpha.8、Python 3.9+、Rust 1.98+（含 Cargo）和本机 C/C++ 工具链。macOS 和 Linux 还需 CMake、curl，Linux 使用 clang++-22。macOS ARM64、Linux x86-64 / ARM64（glibc）和 Windows x64（MSVC UCRT）使用同一套构建流程。Scoop 从注册表获取 `scoop.v8` 和 `scoop.v8.asyncio` 0.1.2，以及当前平台的 V8 静态库。
+以下示例和 CI 使用 Scoop 0.1.4。构建还需要 Python 3.9+、Rust 1.98+（含 Cargo）和本机 C/C++ 工具链。macOS 和 Linux 还需 CMake、curl，Linux 使用 clang++-22。macOS ARM64、Linux x86-64 / ARM64（glibc）和 Windows x64（MSVC UCRT）使用同一套构建流程。
+
+Scoop 从注册表获取 `scoop.v8` 和 `scoop.v8.asyncio` 0.1.3，以及当前平台的 V8 静态库。构建时，Scoop 根据 `Cone.toml` 的 `[build-dependencies]` 自动为宿主机编译 `scoop-codec-generator`，无需全局安装。
 
 ~~~sh
 python3 scripts/build_oxc.py
@@ -287,7 +291,7 @@ Web 全局对象包括 `Event`、`CustomEvent`、`MessageEvent` 和 `EventTarget
 
 HTTP/1.1 服务端可以用 `server.on("upgrade", (request, socket, head) => …)` 接手连接。客户端在 `http.request` 或 `https.request` 中设置 Upgrade 和 Connection 请求头，通过 `request.on("upgrade", (response, socket, head) => …)` 接收 101 应答。`head` 是 HTTP 头之后已读取的原始字节，交给上层协议时只消费一次。升级后由应用负责管理套接字。使用 `Gelato.serve` 的 WebSocket 服务仍调用 `server.upgrade(request)`。
 
-异步文件操作交给阻塞线程池，TCP、TLS 和异步子进程接入静态链接的 Tokio。每个 V8 实例通过独立队列接收完成通知，有活动任务时按 1 到 8 毫秒间隔取回结果。Node HTTP 客户端发送前会缓冲请求正文。普通请求的连接池由 fetch 管理，Agent 可以取消等待响应头的请求，尚不支持自定义连接池调度。TLS 客户端始终验证证书，测试自签名服务时请传入 `ca`。暂不支持通过 `rejectUnauthorized: false` 跳过验证、双向认证和 Unix 域套接字。
+异步文件操作交给阻塞线程池，TCP、TLS 和异步子进程接入静态链接的 Tokio。每个 V8 实例通过独立队列接收完成通知，取到事件后在下一个事件循环轮次继续读取，队列为空时按 1 到 8 毫秒退避。Node HTTP 客户端发送前会缓冲请求正文。普通请求的连接池由 fetch 管理，Agent 可以取消等待响应头的请求，尚不支持自定义连接池调度。TLS 客户端始终验证证书，测试自签名服务时请传入 `ca`。暂不支持通过 `rejectUnauthorized: false` 跳过验证、双向认证和 Unix 域套接字。
 
 Worker 在独立的 Scoop 线程中执行，和主线程共用进程。消息经过 V8 序列化，支持循环引用、BigInt 和类型化数组。转移 ArrayBuffer 会分离发送端的缓冲区，接收端获得字节副本。暂不支持在线程间传递 MessagePort 或共享 SharedArrayBuffer。为兼容部分 npm 包的版本检测，`process.versions.node` 报告 `22.14.0`，真实版本使用 `process.versions.gelato` 查询。部分流、定时器、错误类型和事件顺序与 Node 有差异。完整 Web Crypto 仍未提供。
 

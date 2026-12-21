@@ -1,4 +1,4 @@
-((encode, decode, send, listen, stop) => {
+((encode, send, listen, stop) => {
   "use strict"
   const abortFetch = globalThis.__gelatoAbortFetch
   delete globalThis.__gelatoAbortFetch
@@ -8,8 +8,8 @@
   delete globalThis.__gelatoUpgrade
   const streams = globalThis.__gelatoStreams
   delete globalThis.__gelatoStreams
-  delete globalThis.__gelatoEncode
-  delete globalThis.__gelatoDecode
+  delete globalThis.__scoopEncodeUtf8
+  delete globalThis.__scoopDecodeUtf8
   delete globalThis.__gelatoFetch
   delete globalThis.__gelatoListen
   delete globalThis.__gelatoStop
@@ -149,6 +149,7 @@
         if (size > 16 * 1024 * 1024) throw new TypeError("Buffered body exceeds 16 MiB")
         chunks.push(chunk.slice())
       }
+      if (chunks.length === 1) return chunks[0]
       const out = new Uint8Array(size)
       let offset = 0
       for (const chunk of chunks) {
@@ -347,4 +348,4 @@
 
   Object.assign(globalThis, { Headers, Request, Response, URL, fetch })
   return serve
-})(__gelatoEncode, __gelatoDecode, __gelatoFetch, __gelatoListen, __gelatoStop)
+})(__scoopEncodeUtf8, __gelatoFetch, __gelatoListen, __gelatoStop)

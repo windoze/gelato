@@ -99,9 +99,13 @@ export class Socket extends Duplex {
     if(this._resumeRead){this._resumeRead=false;control(this._id,"read")}
   }
   _write(chunk,enc,done){
+    if(!Buffer.isBuffer(chunk))chunk=Buffer.from(chunk,enc)
+    // Writable serializes writes. An empty barrier reaches here only after
+    // all earlier writes have completed, so no transport round trip is needed.
+    if(!chunk.byteLength)return done()
     this._done=done
     this.bytesWritten+=chunk.byteLength
-    if(!control(this._id,"write",Buffer.from(chunk).toString("base64")))done(new Error("Socket closed"))
+    if(!control(this._id,"write",chunk.toBase64()))done(new Error("Socket closed"))
   }
   _final(done){
     this._done=done

@@ -18,7 +18,7 @@ fun versionString(version: HttpVersion): String = when (version) {
 
 // 在 JS 与 Scoop 间使用交替的名字和值，保留重复字段及其顺序。
 fun JsRuntime.putFields(message: JsObject, fields: Array<HttpField>) {
-    newArray()
+    newArray(fields.size.toInt() * 2)
         .use { values ->
             var i = 0
             for (field in fields) {
@@ -45,15 +45,7 @@ fun readBody(message: JsObject): Array<Byte>? = when (val body = message["body"]
 }
 
 fun installHttp(js: JsRuntime, client: FetchClient) {
-    js
-        .registerFunction("__gelatoEncode") { args ->
-            js.bytes(args[0].asString().toByteArray()).value
-        }
-    js
-        .registerFunction("__gelatoDecode") { args ->
-            JsValue
-                .Text(args[0].asObject().use { data -> String.fromUtf8Lossy(data.copyBytes()) })
-        }
+    js.installUtf8Codec()
     js.eval(includeStr("../js/web-url.js"), "gelato:web-url").close()
     js
         .registerFunction("__gelatoFetch") { args ->
