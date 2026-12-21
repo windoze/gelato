@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = Path(__file__).resolve().parents[1]
 DEPS = ROOT / "target/deps"
 SRC = ROOT / "addons"
-V8 = "14.6.202.34"  # scoop.v8 0.1.2
+V8 = "14.6.202.34"  # scoop.v8 0.1.3
 UV = "1.51.0"
 
 

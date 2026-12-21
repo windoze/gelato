@@ -148,4 +148,4 @@
     if (protocol && (!token.test(protocol) || !offered.includes(protocol))) return null
     return { status: 101, protocol, socket: WebSocket.accept(request, hooks, options.data) }
   }
-})(__gelatoConnect, __gelatoSocketSend, __gelatoEncode)
+})(__gelatoConnect, __gelatoSocketSend, __scoopEncodeUtf8)

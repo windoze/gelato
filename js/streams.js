@@ -63,8 +63,9 @@
     return data.length
   }
 
+  const emptyTail = new Uint8Array()
   class TextDecoder {
-    #tail = new Uint8Array()
+    #tail = emptyTail
     #first = true
     #label
     #fatal
@@ -88,11 +89,11 @@
       }
       const first = this.#first
       this.#first = true
-      this.#tail = new Uint8Array()
+      this.#tail = emptyTail
       let end = data.length, value = ""
       if (this.#label === "utf-8") {
         end = utf8End(data, stream, this.#fatal)
-        value = decode(data.subarray(0, end))
+        value = decode(end === data.length ? data : data.subarray(0, end))
       } else if (this.#label === "windows-1252") {
         for (const c of data) value += c>=128 && c<160 ? cp1252[c-128] : String.fromCharCode(c)
       } else {
@@ -217,4 +218,4 @@
 
   Object.assign(globalThis, { TextEncoder, TextDecoder, TextEncoderStream, TextDecoderStream })
   return { fromNative, producer, bytes, disturbed }
-})(__gelatoEncode, __gelatoDecode, __gelatoRead)
+})(__scoopEncodeUtf8, __scoopDecodeUtf8, __gelatoRead)

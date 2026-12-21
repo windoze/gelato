@@ -103,10 +103,23 @@
   Object.defineProperty(URLSearchParams.prototype,Symbol.iterator,{value:URLSearchParams.prototype.entries,configurable:true,writable:true})
 
   const live = new WeakMap()
+  // URL setters replace the parts record. Reuse one canonical HTTP parse,
+  // keeping each instance's mutable URLSearchParams entirely separate.
+  let lastHttp
   class URL {
     constructor(input,base) {
       required(arguments.length,1)
-      parts.set(this,call("url",string(input),base===undefined?null:string(base)))
+      input=string(input)
+      if (base===undefined && lastHttp?.href===input) {
+        parts.set(this,lastHttp)
+        return
+      }
+      const parsed=call("url",input,base===undefined?null:string(base))
+      if (base===undefined && input.length<=2048 && parsed.href===input &&
+          (parsed.protocol==="http:" || parsed.protocol==="https:") &&
+          !parsed.username && !parsed.password && !parsed.search && !parsed.hash)
+        lastHttp=parsed
+      parts.set(this,parsed)
     }
     static parse(input,base) {
       required(arguments.length,1)

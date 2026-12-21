@@ -17,7 +17,11 @@ function encode(text,encoding) {
       for(let i=0;i<text.length;i++){const v=text.charCodeAt(i);b[i*2]=v;b[i*2+1]=v>>8}
       return b
     }
-    default: return Uint8Array.from({length:text.length},(_,i)=>text.charCodeAt(i))
+    default: {
+      const b=new Uint8Array(text.length)
+      for(let i=0;i<b.length;i++)b[i]=text.charCodeAt(i)
+      return b
+    }
   }
 }
 export class Buffer extends Uint8Array {

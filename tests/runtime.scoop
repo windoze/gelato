@@ -1,12 +1,43 @@
 package gelato
 
+import scoop.json.Json
 import scoop.platform.fs.*
 import scoop.test.*
 import scoop.text.*
 import scoop.v8.JsException
 
+private struct Message(val text: String, val count: Int) {
+    @GenerateWith("scoop.codec", ["ValueEncoder<Message>", "ValueDecoder<Message>"])
+    public companion object : ValueEncoder<Message>, ValueDecoder<Message> {}
+}
+
 @Test
 private class RuntimeTests {
+    @Test
+    fun jsonResponseRoundTrip() {
+        val dir = createTempDirectory(prefix = "gelato-")
+        try {
+            val root = dir.resolve(Path.fromString("main.mjs"))
+            val output = dir.resolve(Path.fromString("response.json"))
+            root
+                .writeText(
+                    """
+                import { writeFileSync } from "node:fs"
+                const message = JSON.parse(Gelato.args[0])
+                message.count++
+                writeFileSync(Gelato.args[1], await Response.json(message).text())
+                """
+                )
+            val input = Message("你好，🍨\n\"Gelato\"", 41)
+            runFile(root.decodeUtf8(), [Json.encodeToString(input), output.decodeUtf8()])
+            val result = Json.decodeFromString<Message>(output.readText())
+            assertEquals(input.text, result.text)
+            assertEquals(42, result.count)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun importsAndFileUrls() {
         val dir = createTempDirectory(prefix = "gelato-")

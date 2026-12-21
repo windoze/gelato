@@ -123,6 +123,21 @@ class RuntimeTests(unittest.TestCase):
             console.log("ok")
         """, files={"child.mjs": "export default import.meta", "a.css": "body {}"})
 
+    def test_repeated_http_url_isolation(self):
+        self.run_js("""
+            const text = "http://example.org/plain"
+            const a = new URL(text), b = new URL(text)
+            a.searchParams.append("q", "a")
+            b.pathname = "/b"
+            assert.equal(a.href, text+"?q=a")
+            assert.equal(b.href, "http://example.org/b")
+            assert.equal(b.searchParams.get("q"), null)
+            assert.equal(new URL(text).href, text)
+            assert.equal(new URL("/plain","http://other.test").host,"other.test")
+            assert.throws(() => new URL(text, "not a base"))
+            console.log("ok")
+        """)
+
     def test_web_encoding_and_file(self):
         self.run_js("""
             import {isAscii, isUtf8, File} from "node:buffer"
@@ -131,6 +146,23 @@ class RuntimeTests(unittest.TestCase):
             assert.equal(web.TextDecoderStream, TextDecoderStream)
             const dst = new Uint8Array(6)
             const enc = new TextEncoder()
+            assert.equal(typeof globalThis.__scoopEncodeUtf8, "undefined")
+            assert.equal(typeof globalThis.__scoopDecodeUtf8, "undefined")
+            const plain = new TextDecoder()
+            assert.equal(plain.decode(enc.encode(String.fromCharCode(0xd800))), "�")
+            const bom = Uint8Array.of(1,239,187,191,65,2)
+            assert.equal(plain.decode(new DataView(bom.buffer,1,4)), "A")
+            assert.equal(new TextDecoder("utf8",{ignoreBOM:true}).decode(bom.subarray(1,5)), "\\uFEFFA")
+            const twice = Uint8Array.of(239,187,191,239,187,191)
+            for (let i=0; i<=twice.length; i++) {
+              const first = plain.decode(twice.subarray(0,i), {stream:true})
+              assert.equal(first + plain.decode(twice.subarray(i)), "\\uFEFF")
+            }
+            assert.equal(plain.decode(Uint8Array.of(0xf0,0x9f)), "�")
+            assert.equal(plain.decode(Uint8Array.of(0xe2,0x28,0xa1)), "�(�")
+            const shared = new Uint8Array(new SharedArrayBuffer(4))
+            shared.set([0,65,66,0])
+            assert.equal(plain.decode(shared.subarray(1,3)), "AB")
             assert.deepEqual(enc.encodeInto("a🍨b",dst.subarray(1,5)), {read:1,written:1})
             assert.deepEqual(enc.encodeInto("a🍨b",dst.subarray(1)), {read:3,written:5})
             assert.equal(new TextDecoder().decode(dst.subarray(1)), "a🍨")

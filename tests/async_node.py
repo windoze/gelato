@@ -108,6 +108,59 @@ class AsyncTests(unittest.TestCase):
             console.log("ok")
         """)
 
+    def test_http_writes_and_keep_alive(self):
+        self.run_js(r"""
+            import http from "node:http"
+            import net from "node:net"
+            import {once} from "node:events"
+            const completions = []
+            const server = http.createServer((req, res) => {
+              const path = req.url
+              res.on("finish", () => completions.push(path))
+              if (path === "/fixed") {
+                res.setHeader("content-length", "4")
+                res.end("🍨")
+              } else if (path === "/head") {
+                res.setHeader("content-length", "4")
+                res.end("omit")
+              } else if (path === "/flush") {
+                res.writeHead(200, {"content-length": "2"})
+                res.write("")
+                res.end("ok")
+              } else if (path === "/empty") {
+                res.statusCode = 204
+                res.end()
+              } else if (path === "/large") {
+                res.setHeader("content-length", "32768")
+                res.end("z".repeat(32768))
+              } else {
+                res.write("a")
+                res.end("b")
+              }
+            }).listen(0,"127.0.0.1")
+            await once(server,"listening")
+            const socket = net.connect(server.address().port,"127.0.0.1")
+            await once(socket,"connect")
+            const paths = ["/fixed","/head","/flush","/empty","/large","/chunks"]
+            const req = paths.map((path,i) =>
+              (path === "/head" ? "HEAD" : "GET")+" "+path+" HTTP/1.1\r\nHost: localhost\r\n"+
+              (i === paths.length-1 ? "Connection: close\r\n" : "")+"\r\n").join("")
+            const writes = []
+            socket.write(req.slice(0,10), () => writes.push(1))
+            socket.write(Buffer.alloc(0), () => writes.push(2))
+            socket.write(req.slice(10), () => writes.push(3))
+            const parts = []
+            for await (const chunk of socket) parts.push(chunk)
+            const responses = Buffer.concat(parts).toString().split("HTTP/1.1 ").slice(1)
+            assert.deepEqual(writes, [1,2,3])
+            assert.deepEqual(completions, paths)
+            assert.deepEqual(responses.map(r => r.slice(r.indexOf("\r\n\r\n")+4)),
+              ["🍨", "", "ok", "", "z".repeat(32768), "1\r\na\r\n1\r\nb\r\n0\r\n\r\n"])
+            server.close()
+            await once(server,"close")
+            console.log("ok")
+        """)
+
     def test_tls(self):
         subprocess.run(
             [
